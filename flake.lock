@@ -208,6 +208,26 @@
         "type": "github"
       }
     },
+    "katl": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1795705847,
+        "narHash": "sha256-dXTX+odfQDRng3W3WKQr0JwsJabXq3zFZXdhO1ZQloc=",
+        "owner": "katl-dev",
+        "repo": "katl",
+        "rev": "0d1234bfb6bd3999b610a9460ac9f99c3213ffed",
+        "type": "github"
+      },
+      "original": {
+        "owner": "katl-dev",
+        "repo": "katl",
+        "type": "github"
+      }
+    },
     "llm-agents": {
       "inputs": {
         "bun2nix": "bun2nix",
@@ -290,6 +310,7 @@
         "disko": "disko",
         "home-manager": "home-manager",
         "janestreet-agent-skills": "janestreet-agent-skills",
+        "katl": "katl",
         "llm-agents": "llm-agents",
         "nixpkgs": "nixpkgs_2",
         "proton-cachy": "proton-cachy",

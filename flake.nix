@@ -42,6 +42,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    katl = {
+      url = "github:katl-dev/katl";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -65,6 +70,7 @@
       janestreet-agent-skills,
       treefmt-nix,
       catppuccin,
+      katl,
       sops-nix,
       proton-cachy,
       ...
@@ -131,7 +137,7 @@
             ];
           };
           extraSpecialArgs = {
-            inherit codex-cli-nix llm-agents janestreet-agent-skills;
+            inherit codex-cli-nix llm-agents janestreet-agent-skills katl;
           };
         };
       };

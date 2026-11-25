@@ -2,6 +2,7 @@
   pkgs,
   codex-cli-nix,
   janestreet-agent-skills,
+  katl,
   llm-agents,
   config,
   lib,
@@ -47,32 +48,14 @@ let
     '';
   };
 
-  # Rootless podman with the systemd cgroup manager puts containers in their own
-  # libpod scopes under the user manager's user.slice, outside the caller's
-  # slice. The cgroupfs manager creates them beneath the calling scope instead,
-  # which claude-dev delegates for that purpose.
-  katlDevContainersConf = pkgs.writeText "katl-dev-containers.conf" ''
-    [engine]
-    cgroup_manager = "cgroupfs"
-  '';
-
+  # katl-dev-run (from programs.katl-dev.runner) runs Claude in a delegated
+  # katl-dev.slice scope with the cgroupfs Podman manager, so VM worlds and
+  # containers are accounted to the development slice.
   claudeDev = pkgs.writeShellApplication {
     name = "claude-dev";
 
-    runtimeInputs = [
-      pkgs.systemd
-    ];
-
     text = ''
-      export CONTAINERS_CONF_OVERRIDE=${katlDevContainersConf}
-      exec systemd-run \
-        --user \
-        --scope \
-        --quiet \
-        --collect \
-        --slice=katl-dev.slice \
-        --property=Delegate=yes \
-        ${pkgs.lib.getExe config.programs.claude-code.package} "$@"
+      exec katl-dev-run ${pkgs.lib.getExe config.programs.claude-code.package} "$@"
     '';
   };
 in
@@ -84,6 +67,7 @@ in
     ./gaming.nix
     ./night-light.nix
     ./niri-session.nix
+    katl.homeManagerModules.katl-dev
   ];
 
   home.packages = with pkgs; [
@@ -108,6 +92,15 @@ in
 
   home.shellAliases = {
     k = "kubectl";
+  };
+
+  programs.katl-dev = {
+    enable = true;
+    watcher = {
+      enable = true;
+      notify = false;
+    };
+    runner.enable = true;
   };
 
   # Home Manager's default sd-switch restarts changed user units during
