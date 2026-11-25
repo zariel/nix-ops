@@ -516,6 +516,7 @@ in
     shared-mime-info
     nvme-cli
     smartmontools
+    config.boot.kernelPackages.cpupower
     config.boot.kernelPackages.turbostat
     caligula
     mstflint
