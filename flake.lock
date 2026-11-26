@@ -215,11 +215,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795705847,
-        "narHash": "sha256-dXTX+odfQDRng3W3WKQr0JwsJabXq3zFZXdhO1ZQloc=",
+        "lastModified": 1795761916,
+        "narHash": "sha256-LhW9x4Hj9H/UNXQVIZOoYBAcE2JxgWe9p3QMAuPVvt0=",
         "owner": "katl-dev",
         "repo": "katl",
-        "rev": "0d1234bfb6bd3999b610a9460ac9f99c3213ffed",
+        "rev": "d43d3a2c51f6e0e2e1831c7efff9d27540056912",
         "type": "github"
       },
       "original": {
