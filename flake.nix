@@ -193,6 +193,10 @@
             disko.nixosModules.disko
           ];
         };
+        katl-test = mkSystem {
+          name = "katl-test";
+          extraModules = [ disko.nixosModules.disko ];
+        };
         gaming = mkSystem {
           name = "gaming";
           specialArgs = { inherit proton-cachy; };
