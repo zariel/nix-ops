@@ -51,6 +51,11 @@ codex exec -C <repo> -s workspace-write -m gpt-6.2-sol \
   -c model_reasoning_effort=medium "<brief>" 2>/dev/null
 ```
 
+In katl-dev/katl, start Codex jobs only with
+`scripts/codex-role <role> <task> @brief`. It runs each job as a
+`katl-codex-<role>-<task>` systemd user unit, which outlives the agent that
+started it, and the repository denies direct `codex exec`.
+
 Use `-s read-only` for review and diagnosis, and `run_in_background` for
 anything likely to run past a few minutes. Codex reads each repository's
 `AGENTS.md`, so the brief covers the task, not the house rules. It edits only
