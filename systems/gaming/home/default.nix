@@ -103,6 +103,12 @@ in
     runner.enable = true;
   };
 
+  # The watcher reads GitHub as the agents do, with the agents' fine-grained
+  # token rather than the maintainer's own credential.
+  systemd.user.services.katl-queue-watch.Service.Environment = [
+    "GH_CONFIG_DIR=${home}/.local/state/katl-dev/gh-agents"
+  ];
+
   # Home Manager's default sd-switch restarts changed user units during
   # activation. In a UWSM session, those units are tied to graphical-session.target,
   # so restarting them can complete UWSM's bind-PID unit and end the compositor.
