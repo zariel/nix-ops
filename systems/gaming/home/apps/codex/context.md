@@ -102,6 +102,15 @@ responsibility, state transition, lifecycle, or assumption.
 # Design Hygiene
 
 - Don't do more than is necessary.
+- Before adding a function, type, constant, or external command call that
+  parses, renders, derives, resolves, retries, times out, or names a fixed
+  identity such as a repository, path, address, or version, search the
+  repository for code that already does so. Search by the value's nouns and by
+  the literal or command, not by the name you intend to give it. Call or extend
+  what you find rather than writing a second implementation.
+- When reviewing, look outside the diff: for each new value, helper, or command
+  call the change adds, search the rest of the repository for one that already
+  provides it, and treat an unexplained second implementation as a defect.
 - Prefer concise, precise function and test names. A name should distinguish
   the concept within its scope rather than encode its full behavior; use local
   context, subtest names, or comments for supporting detail.
