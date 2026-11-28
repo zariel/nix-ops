@@ -20,6 +20,8 @@ let
   agentConfig = {
     skills = {
       draft-commit = ./apps/codex/skills/draft-commit.md;
+      solution-design = ./apps/codex/skills/solution-design.md;
+      test-design = ./apps/codex/skills/test-design.md;
       socratic-tutor = "${janestreet-agent-skills}/socratic-tutor";
       technical-doc-writer = ./apps/codex/skills/technical-doc-writer;
     };
@@ -129,7 +131,9 @@ in
     context = agentConfig.context + builtins.readFile ./apps/claude-code/delegation.md;
     agentsDir = ./apps/claude-code/agents;
     skills = {
-      inherit (agentConfig.skills) socratic-tutor;
+      inherit (agentConfig.skills) socratic-tutor solution-design test-design;
+      codex-jobs = ./apps/claude-code/skills/codex-jobs.md;
+      debugging = ./apps/claude-code/skills/debugging.md;
     };
     mcpServers = (import ../mcp-servers.nix { inherit lib pkgs; }).claude-code;
     # Merge into the existing settings so changes made through /config persist.
