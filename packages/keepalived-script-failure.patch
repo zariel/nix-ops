@@ -1,0 +1,37 @@
+--- a/lib/notify.c
++++ b/lib/notify.c
+@@ -252,8 +252,9 @@
+ 					       );
+ #endif
+ 
++	/* A script that cannot run is a failed check, so each failure to run it exits non-zero. */
+ 	if (set_script_env(script->uid, script->gid))
+-		exit(0);
++		exit(1);
+ 
+ 	/* Move us into our own process group, so if the script needs to be killed
+ 	 * all its child processes will also be killed. */
+@@ -273,12 +274,13 @@
+ 
+ 		/* error */
+ 		log_message(LOG_ALERT, "Error exec-ing command '%s', error %d: %m", script->path ? script->path : script->args[0], errno);
++		exit(1);
+ 	} else {
+ 		retval = system(str = cmd_str(script));
+ 
+ 		if (retval == -1) {
+ 			log_message(LOG_ALERT, "Error exec-ing command: %s", str);
+-			exit(0);
++			exit(1);
+ 		}
+ 
+ 		if (WIFEXITED(retval)) {
+@@ -293,7 +295,7 @@
+ 			else
+ 				exit(WEXITSTATUS(retval));
+ 
+-			exit(0);
++			exit(1);
+ 		}
+ 
+ 		if (WIFSIGNALED(retval))

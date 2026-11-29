@@ -71,6 +71,11 @@ in
 {
   services.keepalived = {
     enable = true;
+    # keepalived exits 0 when a script cannot run, which counts as a passed check;
+    # the patch makes it a failure.
+    package = pkgs.keepalived.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ../../packages/keepalived-script-failure.patch ];
+    });
     enableScriptSecurity = true;
     extraGlobalDefs = "dynamic_interfaces";
     vrrpScripts.gateway_can_route = {

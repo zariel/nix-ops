@@ -104,6 +104,41 @@ wait_vips(gateway, timeout=120)
 backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
 assert_baseline()
 assert_no_hot_restarts(gateway)
+assert_no_keepalived_script_errors(gateway)
+
+# T8: a check script that cannot run (permissions). keepalived does not run a script it cannot execute: it logs "is not executable ... - disabling" and stops
+# tracking it, so the VIPs do not move. The detection is therefore the journal line, which the helper and gateway-boot-ready reject.
+gateway.succeed("chmod 0644 /etc/keepalived/gateway-can-route")
+gateway.succeed("systemctl reload keepalived.service")
+gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep -F 'is not executable'", timeout=30)
+try:
+    assert_no_keepalived_script_errors(gateway)
+    raise RuntimeError("the keepalived script-error helper did not fire")
+except AssertionError:
+    pass
+
+# Restoring the mode and restarting keepalived (a restart forgets the disabled script and its journal line stays for this boot) re-enables the check.
+gateway.succeed("chmod 0755 /etc/keepalived/gateway-can-route")
+gateway.succeed("systemctl restart keepalived.service")
+wait_vips(gateway, timeout=120)
+backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
+backup.wait_until_succeeds("! ip -4 addr show dev servers | grep -F 10.1.1.1/24", timeout=60)
+assert_baseline()
+
+# T9: a check script that cannot run (capability). Without CAP_SETGID keepalived cannot set the script's groups, so the check must count as FAILED.
+gateway.succeed("mkdir -p /run/systemd/system.control/keepalived.service.d && printf '[Service]\\nCapabilityBoundingSet=\\nCapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE\\n' > /run/systemd/system.control/keepalived.service.d/50-nosetgid.conf && systemctl daemon-reload")
+start = time.monotonic()
+gateway.succeed("systemctl restart keepalived.service")
+within(15, lambda: backup_vips(backup), start)
+assert not gateway_vips(gateway)
+gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep -F \"Couldn't setgroups\"", timeout=30)
+
+# Removing the drop-in and restarting keepalived restores CAP_SETGID, so the gateway reclaims both VIPs and the backup releases them.
+gateway.succeed("rm -r /run/systemd/system.control/keepalived.service.d && systemctl daemon-reload && systemctl restart keepalived.service")
+wait_vips(gateway, timeout=120)
+backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
+backup.wait_until_succeeds("! ip -4 addr show dev servers | grep -F 10.1.1.1/24", timeout=60)
+assert_baseline()
 
 # T6: the firewall fails at boot. The failing ExecStartPre lives in /etc, so it survives the reboot.
 gateway.succeed("mkdir -p /etc/systemd/system.control/nftables.service.d && printf '[Service]\\nExecStartPre=/run/current-system/sw/bin/false\\n' > /etc/systemd/system.control/nftables.service.d/50-fail.conf && systemctl daemon-reload")

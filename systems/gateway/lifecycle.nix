@@ -55,6 +55,8 @@ in
       script = ''
         ready() {
           /etc/keepalived/gateway-can-route || return 1
+          # A keepalived that cannot run its check is not a good boot.
+          ! journalctl -b -u keepalived --no-pager | grep -qE "Disabling track script|Couldn't set|Error exec-ing|is not executable" || return 1
           for unit in systemd-networkd.service sshd.service keepalived.service frr.service kea-dhcp4-server.service link-configured@lo.service; do
             systemctl is-active --quiet "$unit" || return 1
           done

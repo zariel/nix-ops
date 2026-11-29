@@ -161,6 +161,17 @@ def assert_no_hot_restarts(m: QemuMachine) -> None:
     assert len(immediate) <= 20, f"{len(immediate)} immediate restarts, for example:\n" + "\n".join(immediate[:10])
 
 
+def assert_no_keepalived_script_errors(m: QemuMachine) -> None:
+    # Guarantees keepalived logged no line showing a check script it could not run this boot, since such a check counts as passed.
+    lines = m.succeed("journalctl -b -u keepalived --no-pager").splitlines()
+    errors = [
+        line
+        for line in lines
+        if any(marker in line for marker in ("Disabling track script", "Couldn't set", "Error exec-ing", "is not executable"))
+    ]
+    assert not errors, "\n".join(errors[:10])
+
+
 def write_proc(m: QemuMachine, path: str, value: str) -> None:
     # Guarantees the sysctl is written, with path in slash form so interface names containing dots work.
     m.succeed(f"echo {value} > /proc/sys/{path}")
