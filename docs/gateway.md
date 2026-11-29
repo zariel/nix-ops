@@ -23,6 +23,13 @@ direction of a flow through each gateway. FRR originates each /24 only while
 its VIP is present. Stop VyOS before starting the NixOS primary on the shared
 network; they must not run with the same node addresses.
 
+Keepalived holds a VIP only while the gateway can route. Both VRRP instances track
+`gateway_can_route`, which passes only when the packet filter holds `policy_loaded`,
+IPv4 forwarding is on for `bond0.10` and `bond0.20`, and IPv6 forwarding is on
+globally. Its `init_fail` setting keeps a newly started instance in FAULT until the
+script has passed, so a gateway that cannot route hands both VIPs to the backup.
+WAN state is not a condition, because the backup has no WAN either.
+
 ## Ownership and maintenance
 
 - systemd-networkd owns physical links, the LACP bond, VLANs, WireGuard, WAN DHCP,
@@ -60,8 +67,51 @@ JSON configuration and manages the service and state directory. Reservations
 remain scoped to their subnet, and client classes select PXE boot files and
 UniFi discovery options. No SQL database or HTTP control API is enabled.
 `services.atftpd` serves the boot assets from `/var/lib/tftpboot`.
-Kea waits for its six LAN interfaces through networkd's per-interface readiness
-units; it does not wait for the WAN or unused ports.
+Kea waits for its six LAN interfaces through their `link-configured@` units; it does
+not wait for the WAN or unused ports.
+
+`link-configured@<interface>` units report that networkd has configured an interface.
+They are not bound to networkd, so a networkd restart leaves them and their consumers
+running. Each VLAN and wan0 has a device-bound instance that starts and stops with its
+device. keepalived, Kea, bind, kea-dhcp-ddns, chronyd, node-exporter, matchbox and
+atftpd only `Wants=` and `After=` the instances they need. keepalived starts from
+multi-user.target.
+
+The static VLANs are configured without carrier, so their services start while the
+bond waits for its switch. Their static IPv6 addresses skip duplicate address
+detection, so a tentative address cannot keep a link from counting as configured.
+wan0 ignores carrier loss shorter than 3 seconds and must be routable before it counts
+as online.
+
+The gateway defines no readiness targets, so no unit waits on a state that another unit
+stores. Each consumer reads its state from the kernel when it starts: `gateway_can_route`
+checks the `policy_loaded` counter and the forwarding settings, and the link units
+report the interfaces that networkd has configured. The upstream `boot-complete.target`
+is the only target involved, and it marks a boot as good.
+
+`gateway-boot-ready.service` is required by and ordered before `boot-complete.target`.
+Every 2 seconds, for up to ten minutes, it checks `/etc/keepalived/gateway-can-route`
+and that systemd-networkd, sshd, keepalived, frr, kea-dhcp4-server and
+`link-configured@lo` are active. It keeps waiting while those units retry, and it fails
+only when they are not all ready after ten minutes.
+
+`gateway-lifecycle-lint` is an evaluation-time check, and its assertions fail the build.
+Units must not `Requires=`, `BindsTo=`, `PartOf=`, `Requisite=` or `Upholds=`
+systemd-networkd, sops-install-secrets or nftables, and no exception is allowed. No unit
+may reference `systemd-networkd-wait-online@`. No unit may bring a link down or turn
+forwarding off in its stop commands. keepalived must read `/etc/keepalived/keepalived.conf`
+rather than a store path. The critical daemons (networkd, keepalived, FRR, Kea and sshd)
+and nftables must have a restart policy and no start limit. nftables and the guard must
+be `Wants=` and `Before=network-pre.target`, so that they load before any link is raised.
+
+Units that `Wants=` or `Requires=` sops-install-secrets also set no start limit, so a
+broken secret leaves them retrying rather than failed. bind, kea-dhcp-ddns-server and
+ddclient are such units, and the lint checks them.
+
+keepalived reads `/etc/keepalived/keepalived.conf` from a stable path, so a SIGHUP
+reload applies a changed configuration. Its script children need `CAP_SETGID` to clear
+their supplementary groups; without it, keepalived would count the script as succeeded,
+and a gateway that cannot route would keep its VIPs.
 
 ## Host service addresses
 
@@ -427,12 +477,24 @@ keepalived process can also be in BACKUP or FAULT.
 
 | Change | Activation behaviour |
 | --- | --- |
-| DHCP reservations/pools/options/PXE settings | Kea restart; file-backed leases persist and existing client leases remain valid |
+| DHCP reservations/pools/options/PXE settings | Kea reload (SIGHUP); file-backed leases persist and existing client leases remain valid. A Kea package change restarts Kea |
 | Firewall/NAT | atomic nftables reload; existing conntrack entries persist |
 | BGP policy/static routes | FRR integrated-config reload; affected peers/routes may reconverge |
-| Addresses/routes/DHCP in `.network` files | networkd reload and affected-link reconfiguration |
+| Addresses/routes/DHCP in `.network` files | networkd reload and affected-link reconfiguration; consumers are not restarted |
 | `.netdev` / `.link` changes | pinned NixOS may restart networkd; some changes still need explicit recreation/replug |
+| keepalived configuration | SIGHUP reload |
+| keepalived or FRR package | reload; the new binary runs only after the next restart or reboot |
 | Kernel/bootloader/early hardware changes | take effect at the next planned boot |
+
+Before each `switch-to-configuration`, `gateway-ruleset-check` loads the new
+generation's ruleset and guard into the running kernel with `nft --check`. The
+build-time check runs in an in-process kernel and cannot see what the running kernel
+rejects, so this check uses the running kernel. A failing check stops the switch before
+anything is activated. `NIXOS_NO_CHECK=1` skips it.
+
+A configuration reload works under the hardened FRR unit because `LogsDirectory=frr`
+gives `frr-reload.py` a directory for its log. Without that directory, every reload
+fails and the new configuration is never applied.
 
 VLAN ID changes, link renames, bond changes and deleting virtual interfaces need
 special care. Networkd does not delete removed netdevs, and immutable attributes
@@ -450,7 +512,7 @@ nix build .#checks.x86_64-linux.gateway-firewall .#checks.x86_64-linux.gateway .
 nix develop -c deploy .#gateway
 ```
 
-Use a trusted or management client that can reach `10.1.0.1`, and keep a console
+Use a trusted or management client that can reach `10.1.2.5`, and keep a console
 available for topology changes. The deploy account is `chris`, as on other NixOS
 hosts, not the old `vyos` account. Automatic OS upgrades are disabled. The flake
 lock pins packages, but changes to shared base modules or that lock also affect
@@ -503,10 +565,28 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   forwarded, so hosts on the ISP segment cannot relay through the WAN address.
   While WAN IPv6 is disabled, the WAN gets no router-advertisement, DHCPv6 or
   game-console exceptions.
-- Routing fails closed. Forwarding is off at boot, and `gateway-routing`
-  enables it and raises wan0 only after `nftables.service` has loaded the
-  ruleset; stopping nftables, including at shutdown, lowers wan0 and disables
-  forwarding first. ICMP redirects are ignored. Torrent ingress requires TCP destination NAT; public Roon
+- Routing fails closed. The `inet gateway` table always holds either the full
+  policy or a small guard, and each change between them is one nft transaction.
+  `gateway-guard.service` loads the guard before `network-pre.target`, so before
+  networkd raises any link, and it has no stop action. `nftables.service` installs the
+  guard first only when no table exists. The guard, marked by the table comment
+  `fail-closed guard: policy not loaded`, drops everything received on or sent via
+  wan0 except the DHCP client, and it drops all forwarding. It admits loopback, ICMP,
+  established traffic, SSH from Trusted, the management LAN and the out-of-band VRF,
+  BGP from the core and Katl peers, VRRP, and DHCP on the DHCP VLANs. While
+  `wan-ipv6.nix` enables WAN IPv6, the guard also admits the WAN IPv6 DHCP client and
+  the neighbour and router discovery messages on wan0. The full policy also holds the
+  counter `policy_loaded`, which marks that the policy is loaded. Stopping nftables
+  replaces the policy with the guard in one transaction, so the table is never empty.
+  A failed start runs no `ExecStop`, so it leaves the table as it was: the guard that
+  `ExecStartPre` installed, or the policy already loaded. nftables restarts with backoff
+  and no start limit.
+  wan0 has `ActivationPolicy=manual`, and `gateway-wan.service` raises it. That unit is
+  bound to the wan0 device, requires `gateway-guard.service` and has no stop action, so
+  a guard that cannot load keeps the WAN down while Trusted, the management LAN and the
+  OOB port stay reachable. Forwarding is static in sysctl, so the ruleset alone decides
+  what is routed. `rescue0`, `vrf-oob` and `spare0` set `IPv4Forwarding=no`, and VLAN 60
+  sets `IPv6Forwarding=false`. ICMP redirects are ignored. Torrent ingress requires TCP destination NAT; public Roon
   ARC access is removed. The live CN/RU transit/WAN policy remains backed by
   the fixed snapshot in `geoip-cn-ru.nft`; refresh it deliberately from a trusted source.
 - mDNS reflection is granted per service and direction between VLAN pairs,
