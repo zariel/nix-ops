@@ -199,8 +199,11 @@ in
 
   # A deploy must never make this standby claim the gateways. Reloading keeps
   # the running instances in BACKUP instead of re-entering startup, where a
-  # missed advertisement would make them MASTER, and the instances start only
-  # once their interfaces are configured.
+  # missed advertisement would make them MASTER, and the instances start once
+  # their interfaces are configured. The waits are wanted, not required: they
+  # are bound to systemd-networkd, so requiring them would restart keepalived,
+  # possibly while it holds the VIPs, whenever networkd restarts; and a wait
+  # that times out must not keep keepalived down.
   systemd.services.keepalived =
     let
       ready = map (interface: "systemd-networkd-wait-online@${interface}.service") [
@@ -210,9 +213,17 @@ in
       ];
     in
     {
-      requires = ready;
+      wants = ready;
       after = ready;
       reloadIfChanged = true;
+      # Only the module's one-shot boot timer starts keepalived, so it must never
+      # reach a start limit and stay down.
+      unitConfig.StartLimitIntervalSec = 0;
+      serviceConfig = {
+        RestartSec = "1s";
+        RestartSteps = 5;
+        RestartMaxDelaySec = "30s";
+      };
     };
 
   services.bird = {
