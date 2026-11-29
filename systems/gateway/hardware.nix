@@ -8,6 +8,15 @@
     "usb_storage"
     "sd_mod"
   ];
+  # Load every NIC driver in the initrd, so each interface already exists when
+  # stage 2's udev applies the .link renames and networkd starts: mlx4 for the
+  # LAN bond, igb for wan0 and spare0, e1000e for rescue0. None loads firmware
+  # files; ConnectX-3 firmware lives in the card's flash.
+  boot.initrd.kernelModules = [
+    "mlx4_en"
+    "igb"
+    "e1000e"
+  ];
   boot.kernelModules = [
     "bonding"
     "8021q"
