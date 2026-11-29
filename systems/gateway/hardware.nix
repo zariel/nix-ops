@@ -17,6 +17,15 @@
     "igb"
     "e1000e"
   ];
+  # The initrd applies current microcode at boot instead of the BIOS's.
+  hardware.cpu.intel.updateMicrocode = true;
+  # The chipset's TCO watchdog (iTCO_wdt) reboots the gateway if the kernel or
+  # PID 1 stops servicing it, or if shutdown hangs, so a hard hang recovers
+  # without anyone at the console.
+  systemd.settings.Manager = {
+    RuntimeWatchdogSec = "30s";
+    RebootWatchdogSec = "10min";
+  };
   boot.kernelModules = [
     "bonding"
     "8021q"
