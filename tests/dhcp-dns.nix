@@ -45,6 +45,7 @@ pkgs.testers.runNixOSTest {
         ../systems/gateway/dhcp.nix
         ../systems/gateway/hardening.nix
         ../systems/gateway/firewall.nix
+        ../systems/gateway/lifecycle.nix
       ];
       networking.useDHCP = false;
       systemd.services.kea-dhcp4-server.wantedBy = lib.mkForce [ ];

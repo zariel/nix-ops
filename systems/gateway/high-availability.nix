@@ -1,6 +1,6 @@
 { ... }:
 let
-  ready = map (interface: "systemd-networkd-wait-online@${interface}.service") [
+  ready = map (interface: "link-configured@${interface}.service") [
     "bond0.10"
     "bond0.20"
     "bond0.3001"
@@ -70,9 +70,8 @@ in
     '';
   };
 
-  # The waits are bound to networkd, so requiring them would restart keepalived
-  # with every networkd restart a deploy makes; wanting them still orders the
-  # first start after the links.
+  # keepalived starts after its interfaces are configured. link-configured@ is
+  # not bound to networkd, so a networkd restart leaves keepalived running.
   systemd.services.keepalived = {
     wants = ready;
     after = ready;

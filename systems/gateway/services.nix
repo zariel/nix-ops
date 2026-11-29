@@ -139,14 +139,16 @@ in
     # Reports failed units, such as nftables or spamhaus-drop.
     enabledCollectors = [ "systemd" ];
   };
-  # The exporter binds the loopback identity, which must exist before startup.
+  # chronyd and the node exporter bind loopback service addresses, which should
+  # exist before they start. link-configured@ is not bound to networkd, so they
+  # use wants and after, and a networkd restart leaves them running.
   systemd.services.chronyd = {
-    requires = [ "systemd-networkd-wait-online@lo.service" ];
-    after = [ "systemd-networkd-wait-online@lo.service" ];
+    wants = [ "link-configured@lo.service" ];
+    after = [ "link-configured@lo.service" ];
   };
   systemd.services.prometheus-node-exporter = {
-    requires = [ "systemd-networkd-wait-online@lo.service" ];
-    after = [ "systemd-networkd-wait-online@lo.service" ];
+    wants = [ "link-configured@lo.service" ];
+    after = [ "link-configured@lo.service" ];
   };
   services.openssh.settings = {
     PasswordAuthentication = false;

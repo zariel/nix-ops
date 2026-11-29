@@ -5,6 +5,7 @@ pkgs.testers.runNixOSTest {
   nodes.router = { lib, ... }: {
     imports = [
       ../systems/gateway/firewall.nix
+      ../systems/gateway/lifecycle.nix
       ../systems/gateway/looking-glass.nix
       ../systems/gateway/high-availability.nix
     ];

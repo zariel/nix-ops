@@ -4,6 +4,7 @@
     ./hardening.nix
     ./hardware.nix
     ./network.nix
+    ./lifecycle.nix
     ./high-availability.nix
     ./secrets.nix
     ./firewall.nix

@@ -19,8 +19,8 @@ in
   systemd.services.matchbox = {
     description = "Matchbox network boot assets";
     wantedBy = [ "multi-user.target" ];
-    requires = [ "systemd-networkd-wait-online@lo.service" ];
-    after = [ "systemd-networkd-wait-online@lo.service" ];
+    wants = [ "link-configured@lo.service" ];
+    after = [ "link-configured@lo.service" ];
     serviceConfig = (import ./sandbox.nix) // {
       ExecStart = "${pkgs.matchbox-server}/bin/matchbox -address=${addresses.matchbox}:80 -log-level=info";
       User = "matchbox";

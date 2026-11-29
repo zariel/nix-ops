@@ -78,13 +78,13 @@ in
   };
 
   systemd.services.bind = {
-    requires = [
+    wants = [
       "sops-install-secrets.service"
-      "systemd-networkd-wait-online@lo.service"
+      "link-configured@lo.service"
     ];
     after = [
       "sops-install-secrets.service"
-      "systemd-networkd-wait-online@lo.service"
+      "link-configured@lo.service"
     ];
     serviceConfig = {
       LoadCredential = [ credential ];
@@ -130,13 +130,14 @@ in
     };
   };
   systemd.services.kea-dhcp-ddns-server = {
-    requires = [
+    wants = [
       "sops-install-secrets.service"
-      "systemd-networkd-wait-online@lo.service"
+      "link-configured@lo.service"
+      "bind.service"
     ];
-    wants = [ "bind.service" ];
     after = [
       "sops-install-secrets.service"
+      "link-configured@lo.service"
       "bind.service"
     ];
     serviceConfig.LoadCredential = [ credential ];

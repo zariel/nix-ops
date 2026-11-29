@@ -8,6 +8,7 @@ pkgs.testers.runNixOSTest {
       ./dhcp-dns-secret.nix
       ../systems/gateway/hardening.nix
       ../systems/gateway/firewall.nix
+      ../systems/gateway/lifecycle.nix
       ../systems/gateway/dhcp.nix
     ];
     # Client links are created by the test after boot.

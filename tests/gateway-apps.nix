@@ -6,6 +6,7 @@ pkgs.testers.runNixOSTest {
     imports = [
       ../systems/gateway/hardening.nix
       ../systems/gateway/firewall.nix
+      ../systems/gateway/lifecycle.nix
       ../systems/gateway/apps.nix
     ];
     systemd.network.wait-online.enable = false;

@@ -10,7 +10,7 @@ let
   dns = import ../../roles/dhcp-dns/settings.nix { inherit lib; };
   subnets = dns.networks;
   interfaces = lib.mapAttrsToList (_: subnet: "bond0.${toString subnet.id}") subnets;
-  networkReady = map (interface: "systemd-networkd-wait-online@${interface}.service") interfaces;
+  networkReady = map (interface: "link-configured@${interface}.service") interfaces;
 in
 {
   imports = [
@@ -159,10 +159,9 @@ in
     };
   };
 
-  # Kea requires its subnet interfaces and addresses at startup. Wait only for
-  # the LANs, so WAN availability and unplugged spare ports do not gate DHCP.
-  # Wanted rather than required: the waits are bound to networkd, and a deploy
-  # that restarts networkd must not restart Kea.
+  # Kea waits only for the LAN links, so WAN and unplugged spare ports do not
+  # gate DHCP. link-configured@ is not bound to networkd, so Kea uses wants and
+  # after, and a networkd restart leaves it running.
   systemd.services.kea-dhcp4-server = lib.mkIf config.systemd.network.enable {
     wants = networkReady;
     after = networkReady;
@@ -177,8 +176,8 @@ in
     extraOptions = [ "--bind-address ${addresses.tftp}" ];
   };
   systemd.services.atftpd = {
-    requires = [ "systemd-networkd-wait-online@lo.service" ];
-    after = [ "systemd-networkd-wait-online@lo.service" ];
+    wants = [ "link-configured@lo.service" ];
+    after = [ "link-configured@lo.service" ];
   };
   systemd.tmpfiles.rules = [ "d /var/lib/tftpboot 0755 root root -" ];
 }

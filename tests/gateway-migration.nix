@@ -10,6 +10,7 @@ pkgs.testers.runNixOSTest {
         ../systems/gateway/services.nix
         ../systems/gateway/hardening.nix
         ../systems/gateway/firewall.nix
+        ../systems/gateway/lifecycle.nix
       ];
       services.prometheus.exporters.node.enable = true;
       virtualisation.vlans = [ 1 ];
