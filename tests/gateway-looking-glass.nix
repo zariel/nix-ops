@@ -10,7 +10,7 @@ pkgs.testers.runNixOSTest {
       ../systems/gateway/high-availability.nix
     ];
     # This fixture assigns the VIP directly; no VRRP election is needed.
-    systemd.timers.keepalived-boot-delay.wantedBy = lib.mkForce [ ];
+    systemd.services.keepalived.wantedBy = lib.mkForce [ ];
     networking.useDHCP = false;
     networking.interfaces.eth1.ipv4.addresses = [
       {

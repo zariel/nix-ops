@@ -4,6 +4,7 @@ start_all()
 gateway.wait_until_succeeds("systemctl is-active keepalived.service")
 gateway.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep -F 10.1.2.1/24")
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
+gateway.wait_for_unit("sshd.service")
 
 lan.succeed("ip netns add trusted; ip link add peer link eth1 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1")
 # -n: see gateway-hardening.py; without it ssh can swallow the driver's next command.

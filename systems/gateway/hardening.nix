@@ -94,6 +94,10 @@ in
           "CAP_NET_ADMIN"
           "CAP_NET_RAW"
           "CAP_NET_BIND_SERVICE"
+          # A script child clears its supplementary groups before it runs; if it
+          # cannot, keepalived counts the script as succeeded, which would keep
+          # the VIPs on a gateway that cannot route.
+          "CAP_SETGID"
         ];
         RestrictAddressFamilies = control;
         # The native module puts its parent and VRRP child PID files in /run.

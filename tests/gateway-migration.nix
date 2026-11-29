@@ -163,7 +163,6 @@ pkgs.testers.runNixOSTest {
         '';
       };
       systemd.services.keepalived.wantedBy = lib.mkForce [ ];
-      systemd.timers.keepalived-boot-delay.wantedBy = lib.mkForce [ ];
       services.frr = {
         bgpd.enable = true;
         config = ''

@@ -1,6 +1,6 @@
-# Readiness states that consumers order after. A restart, reload or stop of
-# networkd, nftables or a readiness unit must never stop or restart another
-# unit, so consumers only want and order after them.
+# Link readiness that consumers order after. A restart, reload or stop of
+# networkd or a readiness unit must never stop or restart another unit, so
+# consumers only want and order after them.
 { config, lib, ... }:
 let
   device = interface: "sys-subsystem-net-devices-${interface}.device";
@@ -18,27 +18,7 @@ let
   ];
 in
 {
-  systemd.targets.gateway-firewall = {
-    description = "Gateway firewall policy loaded";
-    bindsTo = [ "nftables.service" ];
-    after = [ "nftables.service" ];
-    upholds = [ "gateway-routing.target" ];
-  };
-  # Forwarding is static, set by sysctl at boot, so routing is ready once the
-  # policy decides what is routed.
-  systemd.targets.gateway-routing = {
-    description = "Gateway firewall policy loaded and forwarding enabled";
-    bindsTo = [ "gateway-firewall.target" ];
-    after = [
-      "gateway-firewall.target"
-      "systemd-sysctl.service"
-    ];
-    wantedBy = [ "multi-user.target" ];
-  };
-
   systemd.services = {
-    # While nftables is active its policy-loaded state is restored after any stop or restart of it.
-    nftables.upholds = [ "gateway-firewall.target" ];
     # Unlike upstream systemd-networkd-wait-online@, this is not bound to
     # networkd, so a networkd restart leaves it and its consumers running.
     "link-configured@" = {

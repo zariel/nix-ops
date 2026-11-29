@@ -37,7 +37,7 @@
   # falls back to the previous one. A boot counts only once the firewall loads.
   boot.loader.systemd-boot.bootCounting.enable = true;
   systemd.targets.boot-complete = {
-    requires = [ "nftables.service" ];
+    requisite = [ "nftables.service" ];
     after = [ "nftables.service" ];
   };
   # The menu's editor would let the console boot init=/bin/sh without the root

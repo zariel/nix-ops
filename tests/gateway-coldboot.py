@@ -34,6 +34,8 @@ gateway.wait_until_succeeds("ip -4 addr show dev bond0.10 | grep -F 10.1.1.1/24"
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
 gateway.succeed("journalctl -u keepalived | grep 'Entering MASTER STATE'")
 backup.wait_for_unit("keepalived.service")
+# The backup's VRRP waits out vrrp_startup_delay (10 s) before it can take over.
+backup.sleep(12)
 backup.fail("ip -4 addr show dev trusted | grep -F 10.1.2.1/24")
 
 # keepalived releases the VIPs and sends a priority-0 advert as shutdown starts, so the backup takes over without waiting out the advert timeout.
