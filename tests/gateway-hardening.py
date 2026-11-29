@@ -91,10 +91,15 @@ lan.wait_until_succeeds("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tc
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
 
 # The pre-switch check loads each ruleset into the running kernel with --check, so a broken file is rejected before any activation.
+# The files are read from the generated pre-switch script, so the test cannot check a different file than the switch does.
+line = gateway.succeed("grep gateway-ruleset-check /etc/gateway-preswitch-check").strip()
+assert len(line.split()) == 3, line
+_, rules, guard_file = line.split()
 gateway.succeed("command -v gateway-ruleset-check")
-rules = gateway.succeed("systemctl cat nftables.service | sed -n 's/^ExecStart=//p' | tail -1").strip()
-guard_file = gateway.succeed("grep -o '/nix/store/[^ ]*nftables-guard' $(systemctl cat nftables.service | sed -n 's/^ExecStartPre=//p' | head -1)").strip()
 gateway.succeed(f"gateway-ruleset-check {rules} {guard_file}")
+gateway.succeed(f"grep -F 'counter policy_loaded' {rules}")
+gateway.fail(f"grep -F 'policy_loaded' {guard_file}")
+gateway.succeed(f"grep -F 'fail-closed guard: policy not loaded' {guard_file}")
 gateway.succeed("printf 'table inet gateway { chain x { type filter hook input priority 0; policy drop; bogus } }\\n' > /tmp/invalid.nft")
 gateway.fail("gateway-ruleset-check /tmp/invalid.nft")
 gateway.succeed("nft list counter inet gateway policy_loaded")

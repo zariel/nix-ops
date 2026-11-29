@@ -105,9 +105,9 @@ let
         chain input {
           type filter hook input priority filter; policy drop;
           iifname "lo" accept
-          iifname "wan0" udp sport 67 udp dport 68 accept
+          iifname "wan0" meta nfproto ipv4 udp sport 67 udp dport 68 accept
           ${lib.optionalString (import ./wan-ipv6.nix) ''
-            iifname "wan0" udp sport 547 udp dport 546 accept
+            iifname "wan0" meta nfproto ipv6 udp sport 547 udp dport 546 accept
             iifname "wan0" meta l4proto ipv6-icmp icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
           ''}
           iifname "wan0" drop
@@ -126,9 +126,9 @@ let
         }
         chain output {
           type filter hook output priority filter; policy accept;
-          oifname "wan0" udp sport 68 udp dport 67 accept
+          oifname "wan0" meta nfproto ipv4 udp sport 68 udp dport 67 accept
           ${lib.optionalString (import ./wan-ipv6.nix) ''
-            oifname "wan0" udp sport 546 udp dport 547 accept
+            oifname "wan0" meta nfproto ipv6 udp sport 546 udp dport 547 accept
             oifname "wan0" meta l4proto ipv6-icmp icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept
           ''}
           oifname "wan0" drop
@@ -183,6 +183,8 @@ let
       done
     '';
   };
+  # The nftables module keeps its rules script in a let, so it is selected by position.
+  rulesetFile = builtins.elemAt config.systemd.services.nftables.serviceConfig.ExecStart 1;
 in
 {
   assertions = [
@@ -195,6 +197,10 @@ in
         && flow.rules != [ ]
       ) flows;
       message = "Gateway firewall policies must name distinct known zones and contain rules; omit denied pairs.";
+    }
+    {
+      assertion = lib.hasSuffix "-nftables-rules" (toString rulesetFile);
+      message = "The pre-switch ruleset check must select the nftables module's rules script; the module's ExecStart order changed.";
     }
   ];
   boot.kernelModules = [ "nf_conntrack_tftp" ];
@@ -245,7 +251,7 @@ in
   # target kernel cannot accept and that the build-time check (in an in-process kernel)
   # cannot see. The second ExecStart entry of the nftables service is its rules script.
   system.preSwitchChecks.gateway-ruleset = ''
-    ${rulesetCheck}/bin/gateway-ruleset-check ${builtins.elemAt config.systemd.services.nftables.serviceConfig.ExecStart 1} ${guard}
+    ${rulesetCheck}/bin/gateway-ruleset-check ${rulesetFile} ${guard}
   '';
   networking.firewall.enable = false;
   networking.nftables = {
