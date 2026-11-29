@@ -34,8 +34,9 @@
     "sch_cake"
   ];
   # COM1 is the break-glass console on the OOB Avocent's port 2. The kernel and
-  # a serial getty use it at 115200; tty0 stays last so PiKVM shows systemd's
-  # boot status and a getty too.
+  # a serial getty use it at 115200. tty0 stays last, so it is /dev/console:
+  # PiKVM shows systemd's boot status and gets the initrd's emergency shell,
+  # while COM1 shows kernel messages until the stage 2 getty starts.
   boot.kernelParams = [
     "console=ttyS0,115200"
     "console=tty0"

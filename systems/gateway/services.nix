@@ -1,4 +1,4 @@
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 let
   addresses = (import ../../roles/gateway-services/settings.nix).addresses;
   # mDNS reflection is granted per service between VLAN pairs. Each grant
@@ -153,6 +153,9 @@ in
   # must not depend on the network or on sops. The password is the 1Password
   # item "gateway root console".
   users.users.root.hashedPassword = "$y$j9T$9wOEd71.O5C7fN/7kEx3C0$ZlAJ.Z1vpQAk71.3ARUGCDkwbwHillePGC0xVECO8yB";
+  # The same password unlocks the initrd's emergency shell, so a boot that fails
+  # before the root filesystem mounts can still be repaired at the console.
+  boot.initrd.systemd.emergencyAccess = config.users.users.root.hashedPassword;
   services.chrony = {
     enable = true;
     servers = [
