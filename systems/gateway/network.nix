@@ -1,9 +1,4 @@
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+{ lib, ... }:
 let
   ipv6WanEnabled = import ./wan-ipv6.nix;
   vlans = {
@@ -75,38 +70,12 @@ in
   networking.networkmanager.enable = false;
   networking.nameservers = [ "1.1.1.1" ] ++ lib.optional ipv6WanEnabled "2606:4700:4700::1111";
   services.resolved.enable = true;
-  # Routing and the WAN link fail closed: without a loaded ruleset the gateway
-  # neither forwards nor exposes wan0. Stopping nftables, including at
-  # shutdown, withdraws both before the ruleset is removed.
-  systemd.services.gateway-routing = {
-    description = "Enable forwarding and the WAN link behind the loaded firewall";
-    # Starting or restarting nftables brings routing back with the ruleset.
-    wantedBy = [
-      "multi-user.target"
-      "nftables.service"
-    ];
-    requires = [ "nftables.service" ];
-    partOf = [ "nftables.service" ];
-    after = [
-      "nftables.service"
-      "systemd-networkd.service"
-    ];
-    wants = [ "systemd-networkd.service" ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = [
-        "${pkgs.procps}/bin/sysctl -w net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1"
-        "${config.systemd.package}/bin/networkctl up wan0"
-      ];
-      ExecStop = [
-        "-${config.systemd.package}/bin/networkctl down wan0"
-        "${pkgs.procps}/bin/sysctl -w net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0"
-      ];
-    };
-  };
   boot.kernel.sysctl = {
-    # Forwarding is enabled by gateway-routing once the firewall is loaded.
+    # Forwarding is static: the packet filter alone decides what is routed. The
+    # per-link IPv4Forwarding=no settings below are defence in depth for the
+    # ports that must never route.
+    "net.ipv4.conf.all.forwarding" = 1;
+    "net.ipv6.conf.all.forwarding" = 1;
     "net.ipv4.conf.all.accept_redirects" = 0;
     "net.ipv4.conf.default.accept_redirects" = 0;
     "net.ipv6.conf.all.accept_redirects" = 0;
@@ -252,8 +221,6 @@ in
       };
       "30-wan" = {
         matchConfig.Name = "wan0";
-        # gateway-routing raises the link once the firewall is loaded.
-        linkConfig.ActivationPolicy = "manual";
         networkConfig = {
           DHCP = if ipv6WanEnabled then "yes" else "ipv4";
           IPv6AcceptRA = ipv6WanEnabled;
@@ -285,6 +252,8 @@ in
           DHCP = "no";
           LinkLocalAddressing = "no";
           IPv6AcceptRA = false;
+          # This port never routes.
+          IPv4Forwarding = false;
         };
         linkConfig.RequiredForOnline = "no";
       };
@@ -301,6 +270,8 @@ in
           DHCP = "no";
           LinkLocalAddressing = "no";
           IPv6AcceptRA = false;
+          # This port never routes.
+          IPv4Forwarding = false;
         };
         linkConfig.RequiredForOnline = "no";
       };
@@ -309,6 +280,8 @@ in
         networkConfig = {
           ConfigureWithoutCarrier = true;
           LinkLocalAddressing = "no";
+          # This VRF never routes.
+          IPv4Forwarding = false;
         };
         linkConfig.RequiredForOnline = "no";
       };

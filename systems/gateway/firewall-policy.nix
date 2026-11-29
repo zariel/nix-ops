@@ -188,7 +188,7 @@ let
       ];
 in
 {
-  inherit zones;
+  inherit zones katlPeers;
   addressSets = {
     dns_vips = addressSet [
       "10.254.253.53"

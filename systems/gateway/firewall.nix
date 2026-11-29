@@ -1,4 +1,9 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   addresses = (import ../../roles/gateway-services/settings.nix).addresses;
   policy = import ./firewall-policy.nix { inherit lib; };
@@ -74,6 +79,67 @@ let
           + "jump ${flow.chain}"
         )
     ) flows;
+  dhcpInterfaces =
+    lib.mapAttrsToList (_: subnet: "bond0.${toString subnet.id}")
+      (import ../../roles/dhcp-dns/settings.nix { inherit lib; }).networks;
+  # Fail-closed table for when no policy is loaded: input admits only local,
+  # management SSH, BGP, VRRP, DHCP and ICMP traffic, and forwarding is dropped.
+  guard = pkgs.writeTextFile {
+    name = "nftables-guard";
+    text = ''
+      #! ${pkgs.nftables}/bin/nft -f
+      table inet gateway {
+        comment "fail-closed guard: policy not loaded"
+        chain input {
+          type filter hook input priority filter; policy drop;
+          iifname "lo" accept
+          iifname "wan0" drop
+          ct state invalid drop
+          ct state established,related accept
+          meta l4proto { icmp, ipv6-icmp } accept
+          iifname "vrf-oob" meta nfproto ipv4 tcp dport 22 accept
+          iifname ${interfaces (zones.lan ++ zones.trusted)} tcp dport 22 accept
+          iifname "bond0.3001" ip saddr 10.254.0.1 tcp dport 179 accept
+          iifname "bond0.10" ip saddr { ${lib.concatStringsSep ", " policy.katlPeers} } tcp dport 179 accept
+          iifname { "bond0.10", "bond0.20" } meta l4proto 112 accept
+          iifname ${interfaces dhcpInterfaces} udp dport 67 accept
+        }
+        chain forward {
+          type filter hook forward priority filter; policy drop;
+        }
+        chain output {
+          type filter hook output priority filter; policy accept;
+          oifname "wan0" drop
+        }
+      }
+    '';
+    checkPhase = lib.optionalString config.networking.nftables.checkRuleset ''
+      cp $out ruleset.conf
+      export NIX_REDIRECTS=${
+        lib.escapeShellArg (
+          lib.concatStringsSep ":" (
+            lib.mapAttrsToList (n: v: "${n}=${v}") config.networking.nftables.checkRulesetRedirects
+          )
+        )
+      }
+      LD_PRELOAD="${pkgs.buildPackages.libredirect}/lib/libredirect.so ${pkgs.buildPackages.lklWithFirewall.lib}/lib/liblkl-hijack.so" \
+        ${pkgs.buildPackages.nftables}/bin/nft --check --file ruleset.conf
+    '';
+  };
+  installGuard = pkgs.writeShellScript "nftables-install-guard" ''
+    ${pkgs.nftables}/bin/nft list table inet gateway >/dev/null 2>&1 || ${pkgs.nftables}/bin/nft -f ${guard}
+  '';
+  replaceWithGuard = pkgs.writeTextFile {
+    name = "nftables-stop";
+    executable = true;
+    text = ''
+      #! ${pkgs.nftables}/bin/nft -f
+      table inet gateway
+      delete table inet gateway
+      ${config.networking.nftables.extraDeletions}
+      include "${guard}"
+    '';
+  };
 in
 {
   assertions = [
@@ -89,6 +155,7 @@ in
     }
   ];
   boot.kernelModules = [ "nf_conntrack_tftp" ];
+  systemd.services.nftables.unitConfig.StartLimitIntervalSec = 0;
   systemd.services.nftables.serviceConfig = (import ./sandbox.nix) // {
     CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
     RestrictAddressFamilies = [
@@ -97,6 +164,17 @@ in
     ];
     MemoryMax = "256M";
     TasksMax = 64;
+    # The guard is installed only when no table exists, so an existing policy or
+    # guard is never replaced here. It must stay the first ExecStartPre so that a
+    # later failing ExecStartPre still leaves the guard in place.
+    ExecStartPre = [ installGuard ];
+    # Stopping replaces the policy with the guard in one transaction and never
+    # leaves the table empty.
+    ExecStop = lib.mkForce [ replaceWithGuard ];
+    Restart = "on-failure";
+    RestartSec = "5s";
+    RestartSteps = 4;
+    RestartMaxDelaySec = "60s";
   };
   networking.firewall.enable = false;
   networking.nftables = {
@@ -118,6 +196,8 @@ in
             type "tftp" protocol udp;
             l3proto ip;
           }
+          # Sentinel: the guard omits this counter, so its presence shows the policy is loaded.
+          counter policy_loaded { }
           chain helpers {
             type filter hook prerouting priority mangle; policy accept;
             iifname { "bond0.10", "bond0.20", "bond0.100", "bond0.3001", "wg01" } meta nfproto ipv4 udp dport 69 ct helper set "tftp"

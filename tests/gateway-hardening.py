@@ -42,16 +42,6 @@ wan_address = gateway.succeed("ip -4 -o addr show dev wan0 | awk '{print $4}' | 
 isp.fail(f"timeout 3 bash -c 'echo > /dev/tcp/{wan_address}/22'")
 lan.wait_until_succeeds("grep 'gateway-wan-drop: .*DPT=22' /run/log-collector/messages", timeout=60)
 
-# Routing and the WAN link exist only while the ruleset is loaded.
-gateway.succeed("sysctl -n net.ipv4.ip_forward | grep -x 1")
-gateway.succeed("systemctl stop nftables.service")
-gateway.succeed("sysctl -n net.ipv4.ip_forward | grep -x 0; sysctl -n net.ipv6.conf.all.forwarding | grep -x 0")
-gateway.succeed("ip link show wan0 | grep -v 'state UP'")
-gateway.succeed("systemctl start nftables.service")
-# Starting nftables queues gateway-routing, which enables forwarding afterwards.
-gateway.wait_until_succeeds("sysctl -n net.ipv4.ip_forward | grep -x 1")
-gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
-
 # The sandboxed ddclient publishes wan0's address with the sops token, which
 # systemd hands it as a credential while /run/secrets stays hidden.
 wan_address = gateway.succeed("ip -4 -o addr show dev wan0 | awk '{print $4}' | cut -d/ -f1").strip()
@@ -69,6 +59,28 @@ assert updates == [{
 
 lan.succeed("ip netns add trusted; ip link add peer link eth1 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1")
 lan.wait_until_succeeds("ip netns exec trusted curl -fsS --max-time 2 http://10.5.0.8/assets/probe | grep hardened-boot-assets")
+
+# The packet filter fails closed in place, forwarding stays on.
+gateway.succeed("nft list counter inet gateway policy_loaded")
+gateway.succeed("sysctl -n net.ipv4.conf.all.forwarding | grep -x 1")
+gateway.succeed("sysctl -n net.ipv6.conf.all.forwarding | grep -x 1")
+lan.succeed("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'")
+
+gateway.succeed("systemctl stop nftables.service")
+gateway.succeed("sysctl -n net.ipv4.conf.all.forwarding | grep -x 1")
+gateway.succeed("sysctl -n net.ipv6.conf.all.forwarding | grep -x 1")
+table = gateway.succeed("nft list table inet gateway")
+assert "fail-closed guard: policy not loaded" in table, table
+assert "policy_loaded" not in table, table
+gateway.fail("nft list counter inet gateway policy_loaded")
+isp.fail(f"timeout 3 bash -c 'echo > /dev/tcp/{wan_address}/22'")
+lan.fail("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'")
+
+gateway.succeed("systemctl start nftables.service")
+gateway.succeed("nft list counter inet gateway policy_loaded")
+lan.wait_until_succeeds("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'")
+gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
+
 lan.succeed("ip netns exec trusted python /etc/gateway-dhcp.py trusted")
 lan.succeed("ip netns exec trusted tftp -g -r probe -l /tmp/tftp-probe 10.5.0.9; grep hardened-tftp /tmp/tftp-probe")
 _, upload_output = lan.execute("ip netns exec trusted tftp -p -l /tmp/tftp-probe -r forbidden 10.5.0.9 2>&1")
