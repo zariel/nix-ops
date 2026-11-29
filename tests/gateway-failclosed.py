@@ -148,6 +148,8 @@ assert dhcp > 0, dhcp
 # The policy never loads, so the backup holds both VIPs and the gateway holds neither.
 assert backup_has_vips()
 assert not gateway_has_vips()
+# While nftables cannot load its policy the boot is not counted as good: the unit waits, it does not fail.
+gateway.fail("systemctl is-active gateway-boot-ready.service")
 n1 = nftables_restarts()
 # The restart delay grows to a minute, so wait for the next failed start.
 gateway.wait_until_succeeds(f"test $(systemctl show nftables.service -p NRestarts --value) -gt {n1}", timeout=130)
@@ -155,6 +157,8 @@ gateway.wait_until_succeeds(f"test $(systemctl show nftables.service -p NRestart
 # Recovery without a reboot: the policy loads and the gateway reclaims its VIPs.
 gateway.succeed("rm -r /etc/systemd/system.control/nftables.service.d && systemctl daemon-reload")
 gateway.wait_until_succeeds("nft list counter inet gateway policy_loaded", timeout=150)
+# Once nftables succeeds on retry, the boot counts as good without a reboot.
+gateway.wait_until_succeeds("systemctl is-active gateway-boot-ready.service", timeout=120)
 gateway.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep -F 10.1.2.1/24", timeout=120)
 gateway.wait_until_succeeds("ip -4 addr show dev bond0.10 | grep -F 10.1.1.1/24", timeout=120)
 administrable()

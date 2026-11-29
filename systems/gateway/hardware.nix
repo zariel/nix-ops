@@ -34,12 +34,8 @@
     "kernel.panic_on_oops" = 1;
   };
   # A generation that fails to reach boot-complete.target within three boots
-  # falls back to the previous one. A boot counts only once the firewall loads.
+  # falls back to the previous one; gateway-boot-ready decides when a boot counts.
   boot.loader.systemd-boot.bootCounting.enable = true;
-  systemd.targets.boot-complete = {
-    requisite = [ "nftables.service" ];
-    after = [ "nftables.service" ];
-  };
   # The menu's editor would let the console boot init=/bin/sh without the root
   # password; choosing an older generation needs no editor.
   boot.loader.systemd-boot.editor = false;

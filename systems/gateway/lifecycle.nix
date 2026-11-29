@@ -38,6 +38,37 @@ in
       overrideStrategy = "asDropin";
       restartIfChanged = false;
     };
+    # bless-boot runs only after boot-complete's first start job, so this waits,
+    # rather than fails, while units retry. The routing check is the same
+    # kernel-state script keepalived uses.
+    gateway-boot-ready = {
+      description = "Gateway ready to count the boot as good";
+      requiredBy = [ "boot-complete.target" ];
+      before = [ "boot-complete.target" ];
+      restartIfChanged = false;
+      path = [ config.systemd.package ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        TimeoutStartSec = "infinity";
+      };
+      script = ''
+        ready() {
+          /etc/keepalived/gateway-can-route || return 1
+          for unit in systemd-networkd.service sshd.service keepalived.service frr.service kea-dhcp4-server.service link-configured@lo.service; do
+            systemctl is-active --quiet "$unit" || return 1
+          done
+        }
+        for _ in $(seq 300); do
+          if ready; then
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Gateway units not ready after 10 minutes" >&2
+        exit 1
+      '';
+    };
   }
   # Each device-bound instance starts when its device appears and stops when
   # it goes. Nothing reachable from multi-user.target may order after one

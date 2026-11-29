@@ -11,6 +11,8 @@ def assert_degraded():
         "sshd.service",
     ):
         gateway.succeed(f"systemctl is-active {unit}")
+    # A boot with no LAN carrier is still a good boot: the check waits for neither carrier nor WAN.
+    gateway.succeed("systemctl is-active gateway-boot-ready.service")
     # keepalived holds no VIP and reports FAULT while its tracked transit link is down.
     gateway.fail("ip -4 addr show dev bond0.20 | grep -F 10.1.2.1/24")
     gateway.fail("ip -4 addr show dev bond0.10 | grep -F 10.1.1.1/24")

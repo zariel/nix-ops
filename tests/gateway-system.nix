@@ -85,6 +85,9 @@ in
         ./dhcp-dns-secret.nix
       ];
       disabledModules = [ ../systems/gateway/hardware.nix ];
+      # hardware.nix, which enables boot counting, is disabled in the tests, so
+      # this starts boot-complete.target as the real boot does.
+      systemd.targets.boot-complete.wantedBy = [ "multi-user.target" ];
       virtualisation.memorySize = 3072;
       virtualisation.vlans = [
         1
