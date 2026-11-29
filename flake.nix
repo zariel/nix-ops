@@ -271,6 +271,19 @@
               pkgs = import nixpkgs { inherit system; };
               sopsModule = sops-nix.nixosModules.sops;
             };
+            gateway-lifecycle-lint =
+              let
+                pkgs = import nixpkgs { inherit system; };
+                failed = builtins.filter (a: !a.assertion) self.nixosConfigurations.gateway.config.assertions;
+              in
+              pkgs.runCommand "gateway-lifecycle-lint" { } (
+                if failed != [ ] then
+                  throw "gateway-lifecycle-lint failed:\n${
+                    nixpkgs.lib.concatMapStringsSep "\n" (a: a.message) failed
+                  }"
+                else
+                  "touch $out"
+              );
             gateway-wan-guard = import ./tests/gateway-wan-guard.nix {
               pkgs = import nixpkgs { inherit system; };
               sopsModule = sops-nix.nixosModules.sops;

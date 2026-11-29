@@ -448,6 +448,9 @@ in
   systemd.services.systemd-networkd = {
     startLimitIntervalSec = 0;
     serviceConfig = {
+      # Restated from the upstream unit so the lifecycle lint, which sees only this
+      # drop-in, can check it.
+      Restart = "on-failure";
       RestartSec = "1s";
       RestartSteps = 5;
       RestartMaxDelaySec = "30s";

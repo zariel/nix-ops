@@ -5,6 +5,7 @@
     ./hardware.nix
     ./network.nix
     ./lifecycle.nix
+    ./lifecycle-lint.nix
     ./high-availability.nix
     ./secrets.nix
     ./firewall.nix

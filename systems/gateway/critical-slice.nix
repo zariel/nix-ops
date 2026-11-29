@@ -4,13 +4,7 @@
 # first, and a busy application cannot starve their CPU or I/O.
 { lib, ... }:
 let
-  units = [
-    "systemd-networkd"
-    "keepalived"
-    "frr"
-    "kea-dhcp4-server"
-    "sshd"
-  ];
+  units = import ./critical-units.nix;
 in
 {
   systemd.slices.critical.sliceConfig = {
