@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -11,6 +12,13 @@ let
   subnets = dns.networks;
   interfaces = lib.mapAttrsToList (_: subnet: "bond0.${toString subnet.id}") subnets;
   networkReady = map (interface: "link-configured@${interface}.service") interfaces;
+  # kea-dhcp4 loads its hooks from these paths, so the check reads them from the unit.
+  keaEnvironment = lib.concatStringsSep "\n" (
+    lib.mapAttrsToList (
+      name: value: "export ${name}=${lib.escapeShellArg value}"
+    ) config.systemd.services.kea-dhcp4-server.environment
+  );
+  keaConfigTest = "${config.services.kea.package}/bin/kea-dhcp4 -t";
 in
 {
   imports = [
@@ -182,13 +190,30 @@ in
       startLimitIntervalSec = 0;
       restartTriggers = lib.mkForce [ ];
       reloadTriggers = [ config.environment.etc."kea/dhcp4-server.conf".source ];
+      # The reload tests the configuration before SIGHUP, because systemd stops at the
+      # first failing ExecReload command, so an invalid configuration keeps the
+      # running daemon's configuration. The unit's environment supplies the hook paths.
       serviceConfig = {
+        ExecReload = lib.mkForce [
+          "${keaConfigTest} /etc/kea/dhcp4-server.conf"
+          "${lib.getExe' pkgs.coreutils "kill"} -HUP $MAINPID"
+        ];
         RestartSec = "1s";
         RestartSteps = 5;
         RestartMaxDelaySec = "30s";
       };
     }
   ];
+
+  # The build cannot run Kea against its hooks the way the gateway does, so this
+  # checks the new configuration with the new Kea before anything is activated.
+  system.preSwitchChecks.gateway-kea = ''
+    ${keaEnvironment}
+    ${keaConfigTest} "$1/etc/kea/dhcp4-server.conf" || {
+      echo "gateway kea configuration check failed" >&2
+      exit 1
+    }
+  '';
 
   # Replies must preserve the request's destination address for the TFTP
   # conntrack helper on this router with multiple local addresses.

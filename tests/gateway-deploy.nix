@@ -99,6 +99,29 @@ pkgs.testers.runNixOSTest {
             }
           '';
         };
+        # Valid JSON that the NixOS module renders without complaint, but kea-dhcp4 -t refuses: this
+        # reservation's address lies outside the subnet it is in. Only the pre-switch check catches it.
+        specialisation.bad-kea.configuration = {
+          services.kea.dhcp4.settings.subnet4 = [
+            {
+              id = 70;
+              subnet = "10.1.5.0/24";
+              interface = "bond0.60";
+              pools = [ { pool = "10.1.5.200 - 10.1.5.254"; } ];
+              reservations = [
+                {
+                  hw-address = "02:00:00:00:00:01";
+                  ip-address = "10.1.6.10";
+                }
+              ];
+            }
+          ];
+        };
+        # The nixpkgs module writes this text unchecked, and keepalived --config-test refuses the unbalanced
+        # brace, so only the pre-switch check stops the switch.
+        specialisation.bad-keepalived.configuration = {
+          services.keepalived.extraConfig = lib.mkAfter "vrrp_instance BAD {\n";
+        };
         # The package bump: each daemon runs from a new store path with the same contents, and
         # systemd-networkd and link-configured@ gain an environment variable, so they change too.
         # FRR has no package option, and nixpkgs.overlays is read-only in these tests, so its

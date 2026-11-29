@@ -164,6 +164,13 @@ in
     "keepalived/keepalived.conf".source = moduleConf;
   };
 
+  # The build cannot run keepalived against the gateway's check script and VRRP
+  # state, so this checks the new configuration with the new keepalived before
+  # anything is activated.
+  system.preSwitchChecks.gateway-keepalived = ''
+    ${config.services.keepalived.package}/bin/keepalived --config-test -f "$1/etc/keepalived/keepalived.conf"
+  '';
+
   # keepalived is started by multi-user.target. Its ordering waits for the
   # links, so the module's boot-delay timer is not needed.
   systemd.timers.keepalived-boot-delay.enable = false;

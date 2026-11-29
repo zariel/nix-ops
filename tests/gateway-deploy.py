@@ -255,6 +255,32 @@ assert "STATE" not in journal_since(gateway, "keepalived.service", refused_curso
 unchanged(before)
 administrable(lan)
 
+# The Kea file is valid JSON, but kea-dhcp4 -t refuses its reservation, so the pre-switch check stops the switch first.
+refused_units = ["keepalived.service", "frr.service", "systemd-networkd.service", "kea-dhcp4-server.service", "nftables.service", "gateway-guard.service"]
+ids = invocation_ids(gateway, refused_units)
+vips = gateway_vips(gateway)
+status, output = lan.execute(trusted + shlex.quote("sudo -n /run/booted-system/specialisation/bad-kea/bin/switch-to-configuration test 2>&1"))
+assert status != 0 and "Pre-switch check 'gateway-kea' failed" in output, output
+after = invocation_ids(gateway, refused_units)
+assert after == ids, (ids, after)
+assert gateway_vips(gateway) == vips, "the refused switch changed the VIPs"
+unchanged(before)
+administrable(lan)
+# Kea is still running the configuration it had before the refused switch.
+gateway.succeed("systemctl is-active kea-dhcp4-server.service")
+
+# The keepalived file has an unbalanced brace, which keepalived --config-test refuses, so the pre-switch check stops the switch first.
+ids = invocation_ids(gateway, refused_units)
+vips = gateway_vips(gateway)
+status, output = lan.execute(trusted + shlex.quote("sudo -n /run/booted-system/specialisation/bad-keepalived/bin/switch-to-configuration test 2>&1"))
+assert status != 0 and "Pre-switch check 'gateway-keepalived' failed" in output, output
+after = invocation_ids(gateway, refused_units)
+assert after == ids, (ids, after)
+assert gateway_vips(gateway) == vips, "the refused switch changed the VIPs"
+unchanged(before)
+administrable(lan)
+gateway.succeed("systemctl is-active kea-dhcp4-server.service")
+
 held = int(lan.succeed("grep -c alive /tmp/held.log"))
 lan.sleep(3)
 assert int(lan.succeed("grep -c alive /tmp/held.log")) > held, "held session stalled"
