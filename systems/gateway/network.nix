@@ -94,10 +94,6 @@ in
     enable = true;
     # Unplugged spare interfaces and absent WAN must not stall boot.
     wait-online.enable = false;
-    # The per-interface waits that keepalived and Kea depend on must outlast a
-    # switch that boots more slowly than the gateway after a power cut; a
-    # timeout would fail those units permanently.
-    wait-online.timeout = 0;
     config.networkConfig = {
       ManageForeignRoutes = false;
       ManageForeignRoutingPolicyRules = false;
@@ -229,7 +225,9 @@ in
           IPv6AcceptRA = ipv6WanEnabled;
           # A networkd restart must not release the lease and renumber the WAN.
           KeepConfiguration = "dynamic-on-stop";
+          IgnoreCarrierLoss = "3s";
         };
+        linkConfig.RequiredForOnline = "routable";
         dhcpV4Config = {
           UseHostname = false;
           UseDNS = false;
@@ -325,8 +323,18 @@ in
       lib.nameValuePair "40-vlan${id}" (
         {
           matchConfig.Name = "bond0.${id}";
-          address = vlan.addresses;
+          address = builtins.filter (a: !(lib.hasInfix ":" a)) vlan.addresses;
+          # A tentative duplicate-address-detection address would block the link
+          # from counting as configured.
+          addresses = map (a: {
+            Address = a;
+            DuplicateAddressDetection = "none";
+          }) (builtins.filter (lib.hasInfix ":") vlan.addresses);
           networkConfig = {
+            # The VLAN rides a bond that has no carrier until its switch is up.
+            # networkd must still configure it so the services bound to it start,
+            # and keepalived and Kea retry on their own.
+            ConfigureWithoutCarrier = true;
             IPv6AcceptRA = id == "1100";
             IPv6SendRA = builtins.elem id [
               "20"
@@ -343,6 +351,7 @@ in
             LinkLocalAddressing = "no";
             IPv6Forwarding = false;
           };
+          linkConfig.RequiredForOnline = "no-carrier";
         }
         // lib.optionalAttrs (builtins.hasAttr id vrrpRoutes) {
           # Standby still needs direct ARP and replies without a connected /24.
@@ -432,6 +441,16 @@ in
       ExecStart = "${config.systemd.package}/bin/networkctl up wan0";
       Restart = "on-failure";
       RestartSec = "2s";
+    };
+  };
+  # networkd restarts with backoff and never gives up, so a transient failure
+  # cannot leave the gateway without its links.
+  systemd.services.systemd-networkd = {
+    startLimitIntervalSec = 0;
+    serviceConfig = {
+      RestartSec = "1s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
     };
   };
 }

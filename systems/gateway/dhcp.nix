@@ -43,7 +43,14 @@ in
       ddns-generated-prefix = "host";
       # Renewals repair missed updates after an interruption or initial migration.
       ddns-update-on-renew = true;
-      interfaces-config.interfaces = interfaces;
+      interfaces-config = {
+        inherit interfaces;
+        # Kea otherwise never retries an interface that was not usable when it
+        # opened its sockets, such as a LAN link that has no carrier yet.
+        service-sockets-max-retries = 1000000;
+        service-sockets-retry-wait-time = 5000;
+        service-sockets-require-all = false;
+      };
       lease-database = {
         type = "memfile";
         persist = true;

@@ -232,4 +232,168 @@ in
       };
     };
   };
+
+  # Tests shorten the production preempt delay so a recovered primary reclaims
+  # its VIPs within the test.
+  fastPreempt =
+    { lib, ... }:
+    {
+      services.keepalived.vrrpInstances.TRUSTED.extraConfig = lib.mkAfter "preempt_delay 10\n";
+      services.keepalived.vrrpInstances.SERVERS.extraConfig = lib.mkAfter "preempt_delay 10\n";
+    };
+
+  # Stands in for trusted-backup's VRRP peer, with the same keepalived and
+  # routing as systems/trusted-backup/routing.nix, on a single test VLAN trunk.
+  backup =
+    { ... }:
+    {
+      virtualisation.vlans = [ 1 ];
+      networking.useDHCP = false;
+      networking.firewall.enable = false;
+      systemd.network = {
+        enable = true;
+        wait-online.enable = false;
+        netdevs = {
+          "20-trusted" = {
+            netdevConfig = {
+              Name = "trusted";
+              Kind = "vlan";
+            };
+            vlanConfig.Id = 20;
+          };
+          "20-servers" = {
+            netdevConfig = {
+              Name = "servers";
+              Kind = "vlan";
+            };
+            vlanConfig.Id = 10;
+          };
+          # Tracked by both instances; a dummy link stays up while the test runs.
+          "20-transit" = {
+            netdevConfig = {
+              Name = "transit";
+              Kind = "dummy";
+            };
+          };
+        };
+        networks = {
+          "10-eth1" = {
+            matchConfig.Name = "eth1";
+            vlan = [
+              "trusted"
+              "servers"
+            ];
+          };
+          "10-trusted" = {
+            matchConfig.Name = "trusted";
+            address = [ "10.1.2.6/32" ];
+            networkConfig = {
+              DHCP = "no";
+              IPv6AcceptRA = false;
+              LinkLocalAddressing = "no";
+              # Keep networkd from removing keepalived's gateway address on reload.
+              KeepConfiguration = "static";
+            };
+            # Standby needs on-link ARP/replies, without originating the subnet.
+            routes = [
+              {
+                Destination = "10.1.2.0/24";
+                Scope = "link";
+                PreferredSource = "10.1.2.6";
+                Metric = 100;
+              }
+            ];
+          };
+          "10-servers" = {
+            matchConfig.Name = "servers";
+            address = [ "10.1.1.6/32" ];
+            networkConfig = {
+              DHCP = "no";
+              IPv6AcceptRA = false;
+              LinkLocalAddressing = "no";
+              # Keep networkd from removing keepalived's gateway address on reload.
+              KeepConfiguration = "static";
+            };
+            # As for trusted: on-link replies while standing by, never originated.
+            routes = [
+              {
+                Destination = "10.1.1.0/24";
+                Scope = "link";
+                PreferredSource = "10.1.1.6";
+                Metric = 100;
+              }
+            ];
+          };
+          "10-transit" = {
+            matchConfig.Name = "transit";
+            address = [ "10.254.0.8/31" ];
+            networkConfig = {
+              DHCP = "no";
+              IPv6AcceptRA = false;
+              LinkLocalAddressing = "no";
+            };
+          };
+        };
+      };
+
+      services.keepalived = {
+        enable = true;
+        vrrpInstances.TRUSTED = {
+          interface = "trusted";
+          state = "BACKUP";
+          virtualRouterId = 20;
+          priority = 100;
+          noPreempt = true;
+          unicastSrcIp = "10.1.2.6";
+          unicastPeers = [ "10.1.2.5" ];
+          virtualIps = [
+            {
+              addr = "10.1.2.1/24";
+              dev = "trusted";
+            }
+          ];
+          trackInterfaces = [ "transit" ];
+          extraConfig = ''
+            version 2
+            advert_int 1
+            check_unicast_src
+            unicast_fault_no_peer
+          '';
+        };
+        vrrpInstances.SERVERS = {
+          interface = "servers";
+          state = "BACKUP";
+          virtualRouterId = 10;
+          priority = 100;
+          noPreempt = true;
+          unicastSrcIp = "10.1.1.6";
+          unicastPeers = [ "10.1.1.5" ];
+          virtualIps = [
+            {
+              addr = "10.1.1.1/24";
+              dev = "servers";
+            }
+          ];
+          trackInterfaces = [ "transit" ];
+          extraConfig = ''
+            version 2
+            advert_int 1
+            check_unicast_src
+            unicast_fault_no_peer
+          '';
+        };
+        extraGlobalDefs = ''
+          vrrp_startup_delay 10
+        '';
+        extraConfig = ''
+          vrrp_sync_group GATEWAY {
+            group {
+              TRUSTED
+              SERVERS
+            }
+          }
+        '';
+      };
+      systemd.services.keepalived.reloadIfChanged = true;
+    };
 }

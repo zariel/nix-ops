@@ -275,6 +275,10 @@
               pkgs = import nixpkgs { inherit system; };
               sopsModule = sops-nix.nixosModules.sops;
             };
+            gateway-coldboot = import ./tests/gateway-coldboot.nix {
+              pkgs = import nixpkgs { inherit system; };
+              sopsModule = sops-nix.nixosModules.sops;
+            };
             gateway-firewall = import ./tests/gateway-firewall.nix {
               pkgs = import nixpkgs { inherit system; };
             };
