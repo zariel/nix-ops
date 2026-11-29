@@ -167,7 +167,7 @@ def assert_no_keepalived_script_errors(m: QemuMachine) -> None:
     errors = [
         line
         for line in lines
-        if any(marker in line for marker in ("Disabling track script", "Couldn't set", "Error exec-ing", "is not executable"))
+        if any(marker in line for marker in ("isabling", "Couldn't set", "Error exec-ing", "is not executable", "Unable to set"))
     ]
     assert not errors, "\n".join(errors[:10])
 

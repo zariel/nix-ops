@@ -17,11 +17,11 @@ def nftables_restarts():
 
 
 # Polls without sleeping, so the bound is the clock rather than a poll interval.
-def within(seconds, predicate, start):
+def within(seconds, predicate, start, label="condition"):
     while not predicate():
         elapsed = time.monotonic() - start
         if elapsed >= seconds:
-            raise AssertionError(f"condition not met within {seconds} s; {elapsed:.3f} s elapsed")
+            raise AssertionError(f"{label} not met within {seconds} s; {elapsed:.3f} s elapsed")
     return time.monotonic() - start
 
 
@@ -82,6 +82,9 @@ assert_no_hot_restarts(gateway)
 # Recovery: the policy loads again by itself, and the gateway takes its VIPs back.
 gateway.succeed("rm -r /run/systemd/system.control/nftables.service.d && systemctl daemon-reload")
 gateway.wait_until_succeeds("nft list counter inet gateway policy_loaded", timeout=120)
+# No preemption delay, so a healthy gateway takes MASTER back at once.
+start = time.monotonic()
+within(30, lambda: gateway_vips(gateway), start, "gateway holds both VIPs")
 wait_vips(gateway, timeout=120)
 backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
 lan.wait_until_succeeds("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'")
@@ -92,19 +95,47 @@ wait_output(
     timeout=60,
 )
 
-# T7: forwarding off on a client VLAN. The VIPs are held only while forwarding is on.
-start = time.monotonic()
-write_proc(gateway, "net/ipv4/conf/bond0.20/forwarding", "0")
-within(5, lambda: backup_vips(backup), start)
-assert not gateway_vips(gateway)
+# T7: each forwarding sysctl the check script reads, one at a time. Forwarding off makes the check fail, so the VIPs move; forwarding on returns them.
+for path in (
+    "net/ipv4/conf/bond0.10/forwarding",
+    "net/ipv4/conf/bond0.20/forwarding",
+    "net/ipv4/conf/bond0.3001/forwarding",
+    "net/ipv6/conf/all/forwarding",
+):
+    before = gateway.succeed(f"cat /proc/sys/{path}").strip()
+    assert before == "1", f"{path} is {before} before the case, expected 1"
 
-# Forwarding returns: the gateway reclaims both VIPs and the backup releases them.
-write_proc(gateway, "net/ipv4/conf/bond0.20/forwarding", "1")
-wait_vips(gateway, timeout=120)
-backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
-assert_baseline()
+    start = time.monotonic()
+    write_proc(gateway, path, "0")
+    within(5, lambda: backup_vips(backup), start, f"{path}: backup holds both VIPs")
+    assert not any(vip_count(gateway, device, cidr) for device, cidr in GATEWAY_VIPS), f"{path}: gateway holds a VIP with forwarding off"
+
+    # No preemption delay, so a healthy gateway takes both VIPs back at once.
+    start = time.monotonic()
+    write_proc(gateway, path, "1")
+    within(30, lambda: gateway_vips(gateway), start, f"{path}: gateway holds both VIPs")
+    backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
+    backup.wait_until_succeeds("! ip -4 addr show dev servers | grep -F 10.1.1.1/24", timeout=60)
+    assert_baseline()
+
 assert_no_hot_restarts(gateway)
 assert_no_keepalived_script_errors(gateway)
+
+# The VIPs follow the routing path to the core, so a stopped BGP session hands both VIPs to the backup.
+start = time.monotonic()
+lan.succeed("systemctl stop frr.service")
+gateway.wait_until_succeeds("! vtysh -c 'show bgp neighbors 10.254.0.1' | grep -F 'BGP state = Established'", timeout=30)
+within(15, lambda: backup_vips(backup), start, "BGP down: backup holds both VIPs")
+assert not any(vip_count(gateway, device, cidr) for device, cidr in GATEWAY_VIPS), "BGP down: gateway holds a VIP"
+
+# Restoring BGP: the session re-establishes, and the gateway reclaims both VIPs, which the backup then releases.
+lan.succeed("systemctl start frr.service")
+gateway.wait_until_succeeds("vtysh -c 'show bgp neighbors 10.254.0.1' | grep -F 'BGP state = Established'", timeout=120)
+start = time.monotonic()
+within(30, lambda: gateway_vips(gateway), start, "BGP restored: gateway holds both VIPs")
+backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
+backup.wait_until_succeeds("! ip -4 addr show dev servers | grep -F 10.1.1.1/24", timeout=60)
+assert_baseline()
 
 # T8: a check script that cannot run (permissions). keepalived does not run a script it cannot execute: it logs "is not executable ... - disabling" and stops
 # tracking it, so the VIPs do not move. The detection is therefore the journal line, which the helper and gateway-boot-ready reject.
@@ -116,22 +147,27 @@ try:
     raise RuntimeError("the keepalived script-error helper did not fire")
 except AssertionError:
     pass
+# The VIPs stay on the gateway by design: a backup without a WAN is not a better owner. The reclaim unit refuses a keepalived that disabled its check,
+# so the deploy is rejected instead and gateway-boot-ready refuses to bless the boot.
+assert gateway_vips(gateway), "the VIPs left the gateway while its check script was not executable"
+gateway.fail("systemctl restart gateway-vrrp-reclaim.service")
 
 # Restoring the mode and restarting keepalived (a restart forgets the disabled script and its journal line stays for this boot) re-enables the check.
 gateway.succeed("chmod 0755 /etc/keepalived/gateway-can-route")
 gateway.succeed("systemctl restart keepalived.service")
+# The new keepalived invocation has a fresh journal, so the reclaim unit accepts it.
+gateway.succeed("systemctl restart gateway-vrrp-reclaim.service")
 wait_vips(gateway, timeout=120)
 backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
 backup.wait_until_succeeds("! ip -4 addr show dev servers | grep -F 10.1.1.1/24", timeout=60)
 assert_baseline()
 
-# T9: a check script that cannot run (capability). Without CAP_SETGID keepalived cannot set the script's groups, so the check must count as FAILED.
+# T9: a check script that cannot run (capability). Without CAP_SETGID keepalived cannot set the script's group, so it logs "Unable to set uid:gid ... - disabling"
+# and stops tracking the script. Like T8 this is rejected at deploy time by the reclaim unit and at boot by gateway-boot-ready, not by moving the VIPs.
 gateway.succeed("mkdir -p /run/systemd/system.control/keepalived.service.d && printf '[Service]\\nCapabilityBoundingSet=\\nCapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE\\n' > /run/systemd/system.control/keepalived.service.d/50-nosetgid.conf && systemctl daemon-reload")
-start = time.monotonic()
 gateway.succeed("systemctl restart keepalived.service")
-within(15, lambda: backup_vips(backup), start)
-assert not gateway_vips(gateway)
-gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep -F \"Couldn't setgroups\"", timeout=30)
+gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep -F 'Unable to set uid:gid'", timeout=30)
+gateway.fail("systemctl restart gateway-vrrp-reclaim.service")
 
 # Removing the drop-in and restarting keepalived restores CAP_SETGID, so the gateway reclaims both VIPs and the backup releases them.
 gateway.succeed("rm -r /run/systemd/system.control/keepalived.service.d && systemctl daemon-reload && systemctl restart keepalived.service")

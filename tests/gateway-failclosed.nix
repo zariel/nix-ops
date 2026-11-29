@@ -14,7 +14,6 @@ pkgs.testers.runNixOSTest {
       {
         imports = [
           system.nodes.gateway
-          system.fastPreempt
         ];
         # VLAN 3 stands in for the out-of-band network on rescue0.
         virtualisation.vlans = lib.mkForce [

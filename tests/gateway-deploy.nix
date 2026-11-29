@@ -22,7 +22,7 @@ pkgs.testers.runNixOSTest {
   globalTimeout = 600;
   nodes = system.nodes // {
     gateway =
-      { lib, ... }:
+      { config, lib, ... }:
       {
         imports = [ system.nodes.gateway ];
         # VLAN 3 stands in for the out-of-band network on rescue0.
@@ -80,6 +80,12 @@ pkgs.testers.runNixOSTest {
           # A .network change on wan0 must keep the lease; this settles whether networkd keeps it.
           systemd.network.networks."30-wan".networkConfig.LLMNR = false;
         };
+        # A gateway whose priority is below the backup's cannot take its VIPs back from a backup that holds them,
+        # so the reclaim unit must fail the switch.
+        specialisation.weak-gateway.configuration = {
+          services.keepalived.vrrpInstances.TRUSTED.priority = lib.mkForce 50;
+          services.keepalived.vrrpInstances.SERVERS.priority = lib.mkForce 50;
+        };
         # The rule passes nft's parser but the kernel refuses it: a set cannot take
         # more elements than its size. Only the pre-switch check can catch it, so the
         # build-time check is off for this specialisation.
@@ -102,7 +108,8 @@ pkgs.testers.runNixOSTest {
             frr = bumped "frr" pkgs.frr;
           in
           {
-            services.keepalived.package = bumped "keepalived" pkgs.keepalived;
+            # The bump wraps the gateway's own (patched) keepalived, and replaces its package option.
+            services.keepalived.package = lib.mkForce (bumped "keepalived" config.services.keepalived.package);
             services.chrony.package = bumped "chrony" pkgs.chrony;
             services.kea.package = bumped "kea" pkgs.kea;
             systemd.services.frr.serviceConfig = {
@@ -127,6 +134,7 @@ pkgs.testers.runNixOSTest {
           address = [ "10.1.254.1/24" ];
         };
       };
+    backup = system.backup;
   };
   testScript = system.testScript ./gateway-deploy.py;
 }

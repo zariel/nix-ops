@@ -13,7 +13,6 @@ pkgs.testers.runNixOSTest {
       {
         imports = [
           system.nodes.gateway
-          system.fastPreempt
         ];
         # The test activates the running configuration, so the node needs the switch script.
         system.switch.enable = true;

@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   options,
   pkgs,
@@ -37,9 +38,8 @@ let
       extraConfig = ''
         version 2
         advert_int 1
-        # The backup has no WAN, so a recovered primary reclaims the VIP once
-        # networkd, nftables and BGP have had time to come up.
-        preempt_delay 180
+        # The gateway preempts at once; the tracked check passing twice (rise 2,
+        # init_fail) is what paces a flapping gateway.
         check_unicast_src
         unicast_fault_no_peer
       '';
@@ -89,6 +89,9 @@ in
       rise = 2;
       weight = 0;
       user = "root";
+      # FRR's vty sockets are readable by the frrvty group only, and the sandbox gives the
+      # script no CAP_DAC_OVERRIDE, so the script runs with that group (CAP_SETGID is granted).
+      group = "frrvty";
       extraConfig = "init_fail";
     };
     vrrpInstances = {
@@ -120,23 +123,38 @@ in
   };
 
   environment.etc = {
+    # The kernel state a router needs: the policy is loaded and forwarding is on. A boot counts as good
+    # on this alone, so it does not depend on carrier or on the core being reachable.
+    "keepalived/gateway-routing-state" = {
+      mode = "0755";
+      user = "root";
+      group = "root";
+      text = ''
+        #!${pkgs.runtimeShell}
+        ${pkgs.nftables}/bin/nft list counter inet gateway policy_loaded >/dev/null 2>&1 || exit 1
+        for path in \
+          /proc/sys/net/ipv4/conf/bond0.10/forwarding \
+          /proc/sys/net/ipv4/conf/bond0.20/forwarding \
+          /proc/sys/net/ipv4/conf/bond0.3001/forwarding \
+          /proc/sys/net/ipv6/conf/all/forwarding
+        do
+          [ "$(${pkgs.coreutils}/bin/cat "$path")" = 1 ] || exit 1
+        done
+        exit 0
+      '';
+    };
+
+    # Exit 0 only while this gateway can route and reach the core: the routing state holds and the BGP
+    # session to the core is established. The VIPs follow the routing path to the core, so a gateway
+    # with no BGP session to it hands them to the backup.
     "keepalived/gateway-can-route" = {
       mode = "0755";
       user = "root";
       group = "root";
       text = ''
         #!${pkgs.runtimeShell}
-        # Exit 0 only while this gateway can route: the nftables policy is
-        # loaded, and IPv4 forwarding on both client VLANs and IPv6 forwarding
-        # are enabled.
-        ${pkgs.nftables}/bin/nft list counter inet gateway policy_loaded >/dev/null 2>&1 || exit 1
-        for path in \
-          /proc/sys/net/ipv4/conf/bond0.10/forwarding \
-          /proc/sys/net/ipv4/conf/bond0.20/forwarding \
-          /proc/sys/net/ipv6/conf/all/forwarding
-        do
-          [ "$(${pkgs.coreutils}/bin/cat "$path")" = 1 ] || exit 1
-        done
+        /etc/keepalived/gateway-routing-state || exit 1
+        ${pkgs.frr}/bin/vtysh -c 'show bgp neighbors 10.254.0.1' 2>/dev/null | ${pkgs.gnugrep}/bin/grep -q 'BGP state = Established' || exit 1
         exit 0
       '';
     };
@@ -158,12 +176,10 @@ in
     wantedBy = [ "multi-user.target" ];
     wants = ready ++ [ "nftables.service" ];
     after = ready ++ [ "nftables.service" ];
-    # A restart drops both VIPs to the WAN-less backup for the preempt delay.
-    reloadIfChanged = true;
-    # The unit text no longer carries the configuration's store path, so a
-    # changed configuration must still change the unit; with reloadIfChanged a
-    # changed unit is reloaded, not restarted.
-    restartTriggers = [ moduleConf ];
+    # A configuration-only change reloads keepalived (SIGHUP); any other unit
+    # change restarts it, which drops both VIPs until they are preempted back.
+    # gateway-vrrp-reclaim makes that VIP hand-back a deploy check.
+    reloadTriggers = [ moduleConf ];
     # The module's Restart and RestartSec are restated with the backoff policy.
     startLimitIntervalSec = 0;
     serviceConfig = {
@@ -175,6 +191,70 @@ in
       RestartSec = "1s";
       RestartSteps = 5;
       RestartMaxDelaySec = "30s";
+    };
+  };
+
+  # Checks that the gateway holds both VIPs again after any keepalived change
+  # that restarts it. It checks the immediate preemption, it does not cause it:
+  # keepalived is neither stopped, restarted nor signalled from here.
+  systemd.services.gateway-vrrp-reclaim = {
+    description = "The gateway holds both VIPs again after keepalived was reloaded or restarted";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "keepalived.service" ];
+    after = [ "keepalived.service" ];
+    # Re-runs the check after any activation that changed keepalived's unit or
+    # configuration.
+    restartTriggers = [
+      moduleConf
+      config.systemd.units."keepalived.service".text
+    ];
+    restartIfChanged = true;
+    stopIfChanged = false;
+    path = [
+      pkgs.coreutils
+      pkgs.iproute2
+      pkgs.gnugrep
+      config.systemd.package
+    ];
+    script = ''
+      # A disabled track script leaves the VIPs where they are, so it is rejected at deploy time here
+      # and at boot by gateway-boot-ready, instead of failing over at runtime to a backup that has no WAN.
+      invocation=$(systemctl show -p InvocationID --value keepalived.service)
+      if [ -n "$invocation" ] && journalctl _SYSTEMD_INVOCATION_ID="$invocation" --no-pager | grep -qiE 'disabling|Disabling track script|is not executable'; then
+        echo "keepalived disabled its check script; refusing to count the gateway as ready" >&2
+        exit 1
+      fi
+
+      can_route=0
+      for _ in $(seq 30); do
+        if /etc/keepalived/gateway-can-route; then
+          can_route=1
+          break
+        fi
+        sleep 1
+      done
+      if [ "$can_route" = 0 ]; then
+        echo "gateway cannot route; not waiting for the VIPs" >&2
+        exit 0
+      fi
+
+      has_vip() {
+        ip -4 addr show dev "$1" | grep -qF "$2"
+      }
+      for _ in $(seq 30); do
+        if has_vip bond0.20 10.1.2.1/24 && has_vip bond0.10 10.1.1.1/24; then
+          exit 0
+        fi
+        sleep 1
+      done
+      has_vip bond0.20 10.1.2.1/24 || echo "VIP 10.1.2.1/24 is missing from bond0.20" >&2
+      has_vip bond0.10 10.1.1.1/24 || echo "VIP 10.1.1.1/24 is missing from bond0.10" >&2
+      exit 1
+    '';
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = 90;
     };
   };
 }

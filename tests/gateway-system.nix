@@ -260,15 +260,6 @@ in
   # The shared helpers come first, so each test script sees them as module-level names.
   testScript = file: builtins.readFile ./gateway-helpers.py + "\n" + builtins.readFile file;
 
-  # Tests shorten the production preempt delay so a recovered primary reclaims
-  # its VIPs within the test.
-  fastPreempt =
-    { lib, ... }:
-    {
-      services.keepalived.vrrpInstances.TRUSTED.extraConfig = lib.mkAfter "preempt_delay 10\n";
-      services.keepalived.vrrpInstances.SERVERS.extraConfig = lib.mkAfter "preempt_delay 10\n";
-    };
-
   # Stands in for trusted-backup's VRRP peer, with the same keepalived and
   # routing as systems/trusted-backup/routing.nix, on a single test VLAN trunk.
   backup =

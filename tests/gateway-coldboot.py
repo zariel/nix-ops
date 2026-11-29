@@ -33,7 +33,8 @@ start_all()
 gateway.wait_until_succeeds("systemctl is-active keepalived.service")
 wait_vips(gateway)
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
-gateway.succeed("journalctl -u keepalived | grep 'Entering MASTER STATE'")
+# keepalived logs through syslog, so the line can trail the VIPs by a moment.
+gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep 'Entering MASTER STATE'", timeout=30)
 backup.wait_for_unit("keepalived.service")
 # The backup's VRRP waits out vrrp_startup_delay (10 s) before it can take over.
 wait_vrrp_standby(backup)
@@ -68,7 +69,7 @@ gateway.succeed("timeout 60 /run/current-system/bin/switch-to-configuration test
 gateway.sleep(90)
 assert_degraded()
 
-# Carrier returns: the primary reclaims both VIPs after the shortened preempt delay, and the backup releases them.
+# Carrier returns: with no preemption delay the primary reclaims both VIPs at once, and the backup releases them.
 set_link(gateway, "vlan1", True)
 gateway.wait_until_succeeds("! ip -o link show bond0 | grep -F NO-CARRIER", timeout=60)
 wait_vips(gateway, timeout=90)
