@@ -12,5 +12,5 @@ pkgs.testers.runNixOSTest {
       environment.etc."gateway-preswitch-check".source = config.system.preSwitchChecksScript;
     };
   };
-  testScript = builtins.readFile ./gateway-hardening.py;
+  testScript = system.testScript ./gateway-hardening.py;
 }

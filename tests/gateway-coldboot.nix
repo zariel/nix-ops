@@ -20,5 +20,5 @@ pkgs.testers.runNixOSTest {
       };
     backup = system.backup;
   };
-  testScript = builtins.readFile ./gateway-coldboot.py;
+  testScript = system.testScript ./gateway-coldboot.py;
 }

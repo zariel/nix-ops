@@ -3,6 +3,10 @@
 { pkgs, sopsModule }:
 let
   keys = import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs;
+  qemuNicMac =
+    (import (pkgs.path + "/nixos/lib/qemu-common.nix") {
+      inherit (pkgs) lib stdenv;
+    }).qemuNicMac;
   collector = pkgs.writeText "gateway-log-collector.py" ''
     import socket
     server = socket.socket()
@@ -77,7 +81,7 @@ let
 in
 {
   nodes = {
-    gateway = { lib, ... }: {
+    gateway = { config, lib, ... }: {
       imports = [
         sopsModule
         ../roles/base
@@ -93,10 +97,27 @@ in
         1
         2
       ];
+      # Matched by the MAC the test driver gives each NIC (VLAN, then node number), as production matches its hardware.
       systemd.network.links = {
-        "10-lan0".matchConfig = lib.mkForce { OriginalName = "eth1"; };
-        "10-wan0".matchConfig = lib.mkForce { OriginalName = "eth2"; };
+        "10-lan0".matchConfig = lib.mkForce {
+          MACAddress = qemuNicMac 1 config.virtualisation.test.nodeNumber;
+        };
+        "10-wan0".matchConfig = lib.mkForce {
+          MACAddress = qemuNicMac 2 config.virtualisation.test.nodeNumber;
+        };
+        "10-rescue0".matchConfig = lib.mkForce {
+          MACAddress = qemuNicMac 3 config.virtualisation.test.nodeNumber;
+        };
       };
+      # The production hardware links are the 10-* ones; nixpkgs' wake-on-LAN links for the test interfaces are not checked.
+      assertions = [
+        {
+          assertion = lib.all (link: !(link.matchConfig ? OriginalName)) (
+            lib.attrValues (lib.filterAttrs (name: _: lib.hasPrefix "10-" name) config.systemd.network.links)
+          );
+          message = "Gateway test links must match by MAC, as production does, not by kernel name.";
+        }
+      ];
       systemd.network.netdevs."20-bond0".bondConfig = lib.mkForce {
         Mode = "active-backup";
         MIIMonitorSec = "100ms";
@@ -235,6 +256,9 @@ in
       };
     };
   };
+
+  # The shared helpers come first, so each test script sees them as module-level names.
+  testScript = file: builtins.readFile ./gateway-helpers.py + "\n" + builtins.readFile file;
 
   # Tests shorten the production preempt delay so a recovered primary reclaims
   # its VIPs within the test.

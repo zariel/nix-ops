@@ -37,17 +37,5 @@ def frames(source):
 assert frames(isp_mac) > 0, "capture recorded no frames from isp"
 assert frames(mac) == 0, mac
 
-# -n: see gateway-hardening.py; without it ssh can swallow the driver's next command.
-options = "-n -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=5"
-trusted = f"ip netns exec trusted timeout 30 ssh {options} chris@10.1.2.5 "
-oob = f"timeout 30 ssh {options} chris@10.1.254.50 "
-
-lan.succeed("ip netns add trusted; ip link add peer link eth1 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1")
-
-
-def administrable():
-    lan.succeed(trusted + "'sudo -n id -u | grep -x 0'")
-    lan.succeed(oob + "'sudo -n id -u | grep -x 0'")
-
-
-administrable()
+add_trusted_client(lan)
+administrable(lan)

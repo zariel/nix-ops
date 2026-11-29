@@ -19,7 +19,6 @@ pkgs.testers.runNixOSTest {
           2
           3
         ];
-        systemd.network.links."10-rescue0".matchConfig = lib.mkForce { OriginalName = "eth3"; };
         # A guard that cannot load must keep wan0 down.
         systemd.services.gateway-guard.serviceConfig.ExecStart = lib.mkForce "${pkgs.coreutils}/bin/false";
       };
@@ -44,5 +43,5 @@ pkgs.testers.runNixOSTest {
         };
       };
   };
-  testScript = builtins.readFile ./gateway-wan-guard.py;
+  testScript = system.testScript ./gateway-wan-guard.py;
 }

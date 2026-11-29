@@ -31,7 +31,6 @@ pkgs.testers.runNixOSTest {
           2
           3
         ];
-        systemd.network.links."10-rescue0".matchConfig = lib.mkForce { OriginalName = "eth3"; };
         # The next generation changes what a routine deploy touches.
         specialisation.next.configuration = {
           networking.nftables.tables.deploy_probe = {
@@ -129,5 +128,5 @@ pkgs.testers.runNixOSTest {
         };
       };
   };
-  testScript = builtins.readFile ./gateway-deploy.py;
+  testScript = system.testScript ./gateway-deploy.py;
 }

@@ -2,21 +2,12 @@ import re
 import shlex
 
 start_all()
-gateway.wait_until_succeeds("systemctl is-active keepalived.service")
-gateway.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep -F 10.1.2.1/24")
+wait_gateway_ready(gateway)
+wait_vips(gateway)
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
-gateway.wait_for_unit("sshd.service")
 
-lan.succeed("ip netns add trusted; ip link add peer link eth1 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1")
-# -n: see gateway-hardening.py; without it ssh can swallow the driver's next command.
-options = "-n -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=5"
-trusted = f"ip netns exec trusted timeout 30 ssh {options} chris@10.1.2.5 "
-oob = f"timeout 30 ssh {options} chris@10.1.254.50 "
-
-
-def administrable():
-    lan.succeed(trusted + "'sudo -n id -u | grep -x 0'")
-    lan.succeed(oob + "'sudo -n id -u | grep -x 0'")
+add_trusted_client(lan)
+trusted = f"ip netns exec trusted timeout 30 ssh {ssh_options} chris@10.1.2.5 "
 
 
 def observe():
@@ -41,22 +32,8 @@ def deploy(configuration):
     lan.succeed(trusted + shlex.quote(f"sudo -n {configuration}/bin/switch-to-configuration test"))
 
 
-def invocations(units):
-    # Maps each unit to its InvocationID, which changes only when the unit is restarted.
-    return {unit: gateway.succeed(f"systemctl show {unit} -p InvocationID --value").strip() for unit in units}
-
-
 def main_pid(unit):
     return gateway.succeed(f"systemctl show {unit} -p MainPID --value").strip()
-
-
-def cursor_of(unit):
-    # The journal position after which a later check reads only what a deploy logged.
-    return gateway.succeed(f"journalctl -u {unit} -n 0 --show-cursor --no-pager").strip().split("cursor: ")[-1]
-
-
-def journal_since(unit, cursor):
-    return gateway.succeed(f"journalctl -u {unit} --after-cursor {shlex.quote(cursor)} --no-pager")
 
 
 def address_deletions(log, links):
@@ -73,12 +50,12 @@ def address_deletions(log, links):
     ]
 
 
-administrable()
+administrable(lan)
 before = observe()
 # VRRP state changes after this point would mean a deploy moved the VIPs.
-cursor = gateway.succeed("journalctl -u keepalived -n 0 --show-cursor --no-pager").strip().split("cursor: ")[-1]
+cursor = journal_cursor(gateway, "keepalived")
 # An administrator's session that is open during the deploy must survive it.
-lan.succeed(f"ip netns exec trusted ssh {options} chris@10.1.2.5 'while sleep 1; do echo alive; done' >/tmp/held.log 2>&1 &")
+lan.succeed(f"ip netns exec trusted ssh {ssh_options} chris@10.1.2.5 'while sleep 1; do echo alive; done' >/tmp/held.log 2>&1 &")
 lan.wait_until_succeeds("grep -q alive /tmp/held.log")
 
 # T9: a routine deploy changes many things and disturbs nothing else. Units keep their InvocationIDs,
@@ -99,26 +76,28 @@ units = [
     "gateway-boot-ready.service",
     "kea-dhcp4-server.service",
 ] + [f"link-configured@{link}.service" for link in ("lo",) + links]
-ids_before = invocations(units)
+ids_before = invocation_ids(gateway, units)
 gateway.succeed("(ip monitor address link route > /tmp/deploy-monitor.log 2>&1 &)")
 lan.succeed("ip netns exec trusted ping -i 0.2 -c 300 198.18.0.1 > /tmp/ping.log 2>&1 &")
 
-next_cursor = cursor_of("keepalived")
+next_cursor = journal_cursor(gateway, "keepalived")
 deploy("/run/booted-system/specialisation/next")
 gateway.succeed("nft list table inet deploy_probe; ip -4 addr show dev probe0 | grep -F 192.0.2.1")
 unchanged(before)
-administrable()
+administrable(lan)
 
 # The units reload or are left alone, so none of them restarts.
-ids_after = invocations(units)
+ids_after = invocation_ids(gateway, units)
 assert ids_after == ids_before, (ids_before, ids_after)
 
 # keepalived reloads its configuration once, and the reload changes no VRRP state.
-gateway.wait_until_succeeds(
-    f"journalctl -u keepalived --after-cursor {shlex.quote(next_cursor)} --no-pager | grep -c 'Reload complete' | grep -qx 1",
+wait_output(
+    gateway,
+    f"journalctl -u keepalived --after-cursor {shlex.quote(next_cursor)} --no-pager | grep -c 'Reload complete'",
+    lambda output: output.strip() == "1",
     timeout=30,
 )
-assert "STATE" not in journal_since("keepalived.service", next_cursor)
+assert "STATE" not in journal_since(gateway, "keepalived.service", next_cursor)
 
 # The next generation's extra addresses and FRR network statement are applied.
 gateway.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep -F 10.1.2.254", timeout=30)
@@ -131,8 +110,8 @@ gateway.fail("nft list table inet deploy_probe")
 gateway.wait_until_succeeds("! ip -4 addr show dev bond0.20 | grep -F 10.1.2.254", timeout=30)
 lan.wait_until_succeeds("! vtysh -c 'show ip route 192.0.2.1/32' | grep -F 10.254.0.0", timeout=60)
 unchanged(before)
-administrable()
-assert invocations(units) == ids_before, (ids_before, invocations(units))
+administrable(lan)
+assert invocation_ids(gateway, units) == ids_before, (ids_before, invocation_ids(gateway, units))
 
 # The ping runs for about 60 s from before the first switch, so wait for it to exit before reading it.
 lan.wait_until_succeeds("! pgrep ping", timeout=120)
@@ -153,20 +132,22 @@ assert sent - received <= 1, ping
 # gives systemd-networkd and link-configured@ an environment variable. Keepalived and FRR reload in place,
 # the link services are not restarted, and systemd-networkd restarts only because its unit changed.
 keepalived_pid = main_pid("keepalived.service")
-frr_pid = main_pid("frr.service")
-ids_bump_before = invocations(units + ["systemd-networkd.service"])
-bump_cursor = cursor_of("keepalived")
+# frr.service's main process is watchfrr, which "frrinit.sh reload" replaces by design, so the
+# routing daemons it supervises are what must keep running.
+frr_daemons = {daemon: gateway.succeed(f"pidof {daemon}").strip() for daemon in ("zebra", "bgpd")}
+ids_bump_before = invocation_ids(gateway, units + ["systemd-networkd.service"])
+bump_cursor = journal_cursor(gateway, "keepalived")
 gateway.succeed("(ip monitor address link route > /tmp/deploy-monitor-bumped.log 2>&1 &)")
 
 status, output = lan.execute(trusted + shlex.quote("sudo -n /run/booted-system/specialisation/bumped/bin/switch-to-configuration test 2>&1"))
 assert status == 0, output
 gateway.succeed("pkill -f 'ip monitor'")
 unchanged(before)
-administrable()
+administrable(lan)
 
 assert main_pid("keepalived.service") == keepalived_pid, "keepalived was restarted by the bump"
-assert main_pid("frr.service") == frr_pid, "frr was restarted by the bump"
-ids_bumped = invocations(units + ["systemd-networkd.service"])
+assert {daemon: gateway.succeed(f"pidof {daemon}").strip() for daemon in frr_daemons} == frr_daemons, "frr daemons were restarted by the bump"
+ids_bumped = invocation_ids(gateway, units + ["systemd-networkd.service"])
 assert ids_bumped["systemd-networkd.service"] != ids_bump_before["systemd-networkd.service"], ids_bumped
 
 # chronyd and Kea are reported rather than asserted, since their package change may restart them.
@@ -180,14 +161,15 @@ for unit in units:
 assert re.search(r"NOT restarting the following changed units:[^\n]*link-configured@", output), output
 bumped_monitor = gateway.succeed("cat /tmp/deploy-monitor-bumped.log")
 assert not address_deletions(bumped_monitor, ["wan0"]), bumped_monitor
-assert "STATE" not in journal_since("keepalived.service", bump_cursor)
+assert "STATE" not in journal_since(gateway, "keepalived.service", bump_cursor)
 
 deploy("/run/booted-system")
 unchanged(before)
-administrable()
+administrable(lan)
 
 # The pre-switch check refuses the switch before activation, which replaces a failure during activation.
-ids = {unit: gateway.succeed(f"systemctl show {unit} -p InvocationID --value").strip() for unit in ("keepalived.service", "frr.service", "systemd-networkd.service", "kea-dhcp4-server.service", "nftables.service", "gateway-guard.service", "link-configured@wan0.service")}
+watched = ["keepalived.service", "frr.service", "systemd-networkd.service", "kea-dhcp4-server.service", "nftables.service", "gateway-guard.service", "link-configured@wan0.service"]
+ids = invocation_ids(gateway, watched)
 # Counters tick with background traffic, so compare the table without their values.
 normalise = "sed -E 's/packets [0-9]+ bytes [0-9]+/packets N bytes N/'"
 policy = gateway.succeed(f"nft list table inet gateway | {normalise}")
@@ -195,15 +177,17 @@ status, output = lan.execute(trusted + shlex.quote("sudo -n /run/booted-system/s
 assert status != 0 and "Pre-switch check 'gateway-ruleset' failed" in output, output
 gateway.succeed("nft list counter inet gateway policy_loaded")
 assert gateway.succeed(f"nft list table inet gateway | {normalise}") == policy
-assert {unit: gateway.succeed(f"systemctl show {unit} -p InvocationID --value").strip() for unit in ids} == ids
+assert invocation_ids(gateway, watched) == ids
 unchanged(before)
-administrable()
+administrable(lan)
 
 held = int(lan.succeed("grep -c alive /tmp/held.log"))
 lan.sleep(3)
 assert int(lan.succeed("grep -c alive /tmp/held.log")) > held, "held session stalled"
-journal = gateway.succeed(f"journalctl -u keepalived --after-cursor {shlex.quote(cursor)} --no-pager")
+journal = journal_since(gateway, "keepalived", cursor)
 # keepalived reloads once for each switch that changes its unit or configuration: next, back, bumped and back.
 # The refused switch changes neither, so it adds no reload.
 assert journal.count("Reload complete") == 4, journal
 assert "STATE" not in journal, journal
+
+assert_no_hot_restarts(gateway)

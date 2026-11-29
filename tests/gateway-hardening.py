@@ -11,7 +11,7 @@ def kernel_warning(marker):
 
 
 start_all()
-gateway.wait_until_succeeds("systemctl is-active keepalived.service")
+wait_gateway_ready(gateway)
 units = [
     "systemd-networkd", "systemd-resolved", "frr", "keepalived", "bind",
     "kea-dhcp4-server", "kea-dhcp-ddns-server", "atftpd", "discovery-reflector",
@@ -57,7 +57,7 @@ assert updates == [{
     "body": {"content": wan_address},
 }], requests
 
-lan.succeed("ip netns add trusted; ip link add peer link eth1 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1")
+add_trusted_client(lan)
 lan.wait_until_succeeds("ip netns exec trusted curl -fsS --max-time 2 http://10.5.0.8/assets/probe | grep hardened-boot-assets")
 
 # The packet filter fails closed in place, forwarding stays on.
@@ -140,7 +140,7 @@ lan.wait_until_succeeds("grep gateway-hardening-log /run/log-collector/messages"
 # The driver's shell gives commands its own command stream, /dev/hvc0, as
 # stdin. Without -n, ssh keeps reading it after closing stdout and can swallow
 # the driver's next line, the exit-status query, which hangs the step.
-ssh = "ip netns exec trusted ssh -n -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR chris@10.1.2.5 "
+ssh = f"ip netns exec trusted ssh {ssh_options} chris@10.1.2.5 "
 lan.succeed(ssh + "'sudo -n id -u | grep -x 0'")
 # Logins are recorded off the box.
 lan.wait_until_succeeds("grep 'Accepted publickey for chris' /run/log-collector/messages", timeout=60)
@@ -187,3 +187,4 @@ gateway.fail("oomctl | grep -F /critical.slice")
 print(gateway.succeed("systemctl --failed --no-pager"))
 for unit in units:
     gateway.succeed(f"systemctl is-active {unit}.service")
+assert_no_hot_restarts(gateway)

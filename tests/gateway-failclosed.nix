@@ -22,7 +22,6 @@ pkgs.testers.runNixOSTest {
           2
           3
         ];
-        systemd.network.links."10-rescue0".matchConfig = lib.mkForce { OriginalName = "eth3"; };
       };
     isp =
       { ... }:
@@ -46,5 +45,5 @@ pkgs.testers.runNixOSTest {
       };
     backup = system.backup;
   };
-  testScript = builtins.readFile ./gateway-failclosed.py;
+  testScript = system.testScript ./gateway-failclosed.py;
 }
