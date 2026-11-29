@@ -75,11 +75,29 @@ assert "policy_loaded" not in table, table
 gateway.fail("nft list counter inet gateway policy_loaded")
 isp.fail(f"timeout 3 bash -c 'echo > /dev/tcp/{wan_address}/22'")
 lan.fail("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'")
+# The guard keeps wan0 up with its lease. The renewal is a unicast or broadcast
+# DHCP client exchange, which only the guard's wan0 DHCP rules allow.
+gateway.succeed("ip link show wan0 | grep 'state UP'")
+gateway.succeed("ip -4 addr show dev wan0 | grep -F 198.18.0.")
+requests = int(isp.succeed("journalctl -u dnsmasq --no-pager | grep -c DHCPREQUEST || true").strip())
+gateway.succeed("networkctl renew wan0")
+gateway.wait_until_succeeds("ip -4 addr show dev wan0 | grep -F 198.18.0.")
+gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
+isp.wait_until_succeeds(f"test $(journalctl -u dnsmasq --no-pager | grep -c DHCPREQUEST) -gt {requests}")
 
 gateway.succeed("systemctl start nftables.service")
 gateway.succeed("nft list counter inet gateway policy_loaded")
 lan.wait_until_succeeds("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'")
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
+
+# The pre-switch check loads each ruleset into the running kernel with --check, so a broken file is rejected before any activation.
+gateway.succeed("command -v gateway-ruleset-check")
+rules = gateway.succeed("systemctl cat nftables.service | sed -n 's/^ExecStart=//p' | tail -1").strip()
+guard_file = gateway.succeed("grep -o '/nix/store/[^ ]*nftables-guard' $(systemctl cat nftables.service | sed -n 's/^ExecStartPre=//p' | head -1)").strip()
+gateway.succeed(f"gateway-ruleset-check {rules} {guard_file}")
+gateway.succeed("printf 'table inet gateway { chain x { type filter hook input priority 0; policy drop; bogus } }\\n' > /tmp/invalid.nft")
+gateway.fail("gateway-ruleset-check /tmp/invalid.nft")
+gateway.succeed("nft list counter inet gateway policy_loaded")
 
 lan.succeed("ip netns exec trusted python /etc/gateway-dhcp.py trusted")
 lan.succeed("ip netns exec trusted tftp -g -r probe -l /tmp/tftp-probe 10.5.0.9; grep hardened-tftp /tmp/tftp-probe")

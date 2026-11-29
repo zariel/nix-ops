@@ -271,6 +271,10 @@
               pkgs = import nixpkgs { inherit system; };
               sopsModule = sops-nix.nixosModules.sops;
             };
+            gateway-wan-guard = import ./tests/gateway-wan-guard.nix {
+              pkgs = import nixpkgs { inherit system; };
+              sopsModule = sops-nix.nixosModules.sops;
+            };
             gateway-firewall = import ./tests/gateway-firewall.nix {
               pkgs = import nixpkgs { inherit system; };
             };

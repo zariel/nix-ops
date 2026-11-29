@@ -58,6 +58,19 @@ gateway.fail("nft list table inet deploy_probe")
 unchanged(before)
 administrable()
 
+# The pre-switch check refuses the switch before activation, which replaces a failure during activation.
+ids = {unit: gateway.succeed(f"systemctl show {unit} -p InvocationID --value").strip() for unit in ("keepalived.service", "frr.service", "systemd-networkd.service", "kea-dhcp4-server.service", "nftables.service", "gateway-guard.service", "link-configured@wan0.service")}
+# Counters tick with background traffic, so compare the table without their values.
+normalise = "sed -E 's/packets [0-9]+ bytes [0-9]+/packets N bytes N/'"
+policy = gateway.succeed(f"nft list table inet gateway | {normalise}")
+status, output = lan.execute(trusted + shlex.quote("sudo -n /run/booted-system/specialisation/bad-firewall/bin/switch-to-configuration test 2>&1"))
+assert status != 0 and "Pre-switch check 'gateway-ruleset' failed" in output, output
+gateway.succeed("nft list counter inet gateway policy_loaded")
+assert gateway.succeed(f"nft list table inet gateway | {normalise}") == policy
+assert {unit: gateway.succeed(f"systemctl show {unit} -p InvocationID --value").strip() for unit in ids} == ids
+unchanged(before)
+administrable()
+
 held = int(lan.succeed("grep -c alive /tmp/held.log"))
 lan.sleep(3)
 assert int(lan.succeed("grep -c alive /tmp/held.log")) > held, "held session stalled"

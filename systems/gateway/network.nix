@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ config, lib, ... }:
 let
   ipv6WanEnabled = import ./wan-ipv6.nix;
   vlans = {
@@ -221,6 +221,9 @@ in
       };
       "30-wan" = {
         matchConfig.Name = "wan0";
+        # gateway-wan.service raises the link once the guard is loaded, so wan0
+        # cannot carry traffic before a packet filter exists.
+        linkConfig.ActivationPolicy = "manual";
         networkConfig = {
           DHCP = if ipv6WanEnabled then "yes" else "ipv4";
           IPv6AcceptRA = ipv6WanEnabled;
@@ -403,5 +406,32 @@ in
             }
       )
     ) vlans;
+  };
+  # Raises wan0 only behind a loaded guard. It is bound to the wan0 device, so a
+  # late or re-plugged NIC is raised as soon as it appears. It requires the guard
+  # rather than the full policy, so wan0 stays down if the guard failed. It has no
+  # stop action, so stopping it never takes wan0 down, and it never touches
+  # forwarding, which is static in sysctl. networkctl fails until networkd has
+  # enumerated the link, which the retry covers.
+  systemd.services.gateway-wan = {
+    description = "wan0 is administratively up behind a loaded guard";
+    bindsTo = [ "sys-subsystem-net-devices-wan0.device" ];
+    after = [
+      "sys-subsystem-net-devices-wan0.device"
+      "systemd-networkd.service"
+      "gateway-guard.service"
+    ];
+    wantedBy = [ "sys-subsystem-net-devices-wan0.device" ];
+    wants = [ "systemd-networkd.service" ];
+    requires = [ "gateway-guard.service" ];
+    restartIfChanged = false;
+    startLimitIntervalSec = 0;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${config.systemd.package}/bin/networkctl up wan0";
+      Restart = "on-failure";
+      RestartSec = "2s";
+    };
   };
 }

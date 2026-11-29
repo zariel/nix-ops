@@ -82,8 +82,20 @@ let
   dhcpInterfaces =
     lib.mapAttrsToList (_: subnet: "bond0.${toString subnet.id}")
       (import ../../roles/dhcp-dns/settings.nix { inherit lib; }).networks;
-  # Fail-closed table for when no policy is loaded: input admits only local,
-  # management SSH, BGP, VRRP, DHCP and ICMP traffic, and forwarding is dropped.
+  # Shared by the units that load the packet filter.
+  filterUnitSandbox = (import ./sandbox.nix) // {
+    CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
+    RestrictAddressFamilies = [
+      "AF_UNIX"
+      "AF_NETLINK"
+    ];
+    MemoryMax = "256M";
+    TasksMax = 64;
+  };
+  # Fail-closed table for when no policy is loaded. The guard blocks all WAN traffic
+  # except the DHCP client (and, when wan-ipv6.nix enables it, the WAN IPv6 client and
+  # discovery traffic). Input admits only local, management SSH, BGP, VRRP, DHCP and
+  # ICMP traffic, and forwarding is dropped.
   guard = pkgs.writeTextFile {
     name = "nftables-guard";
     text = ''
@@ -93,6 +105,11 @@ let
         chain input {
           type filter hook input priority filter; policy drop;
           iifname "lo" accept
+          iifname "wan0" udp sport 67 udp dport 68 accept
+          ${lib.optionalString (import ./wan-ipv6.nix) ''
+            iifname "wan0" udp sport 547 udp dport 546 accept
+            iifname "wan0" meta l4proto ipv6-icmp icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+          ''}
           iifname "wan0" drop
           ct state invalid drop
           ct state established,related accept
@@ -109,6 +126,11 @@ let
         }
         chain output {
           type filter hook output priority filter; policy accept;
+          oifname "wan0" udp sport 68 udp dport 67 accept
+          ${lib.optionalString (import ./wan-ipv6.nix) ''
+            oifname "wan0" udp sport 546 udp dport 547 accept
+            oifname "wan0" meta l4proto ipv6-icmp icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept
+          ''}
           oifname "wan0" drop
         }
       }
@@ -140,6 +162,27 @@ let
       include "${guard}"
     '';
   };
+  rulesetCheck = pkgs.writeShellApplication {
+    name = "gateway-ruleset-check";
+    runtimeInputs = [
+      pkgs.nftables
+      pkgs.gnused
+      pkgs.coreutils
+    ];
+    text = ''
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      for file in "$@"; do
+        # The previous generation's deletions file is absent at check time.
+        sed 's|include "/run/nftables/deletions.nft"||' "$file" > "$tmp/ruleset.nft"
+        if ! nft --check --file "$tmp/ruleset.nft" 2>"$tmp/error"; then
+          echo "gateway ruleset check failed: $file" >&2
+          cat "$tmp/error" >&2
+          exit 1
+        fi
+      done
+    '';
+  };
 in
 {
   assertions = [
@@ -155,18 +198,37 @@ in
     }
   ];
   boot.kernelModules = [ "nf_conntrack_tftp" ];
-  systemd.services.nftables.unitConfig.StartLimitIntervalSec = 0;
-  systemd.services.nftables.serviceConfig = (import ./sandbox.nix) // {
-    CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
-    RestrictAddressFamilies = [
-      "AF_UNIX"
-      "AF_NETLINK"
+  # Loaded once, early, so wan0 can only be raised behind the guard. installGuard
+  # loads the guard only when the table is absent, so a running policy is never
+  # replaced. Stopping the unit must leave the table in place, so there is no ExecStop.
+  systemd.services.gateway-guard = {
+    description = "Load the fail-closed packet filter guard before any link is raised";
+    wantedBy = [ "sysinit.target" ];
+    before = [
+      "nftables.service"
+      "network-pre.target"
     ];
-    MemoryMax = "256M";
-    TasksMax = 64;
-    # The guard is installed only when no table exists, so an existing policy or
-    # guard is never replaced here. It must stay the first ExecStartPre so that a
-    # later failing ExecStartPre still leaves the guard in place.
+    wants = [ "network-pre.target" ];
+    after = [ "systemd-modules-load.service" ];
+    unitConfig = {
+      DefaultDependencies = false;
+      StartLimitIntervalSec = 0;
+    };
+    restartIfChanged = false;
+    serviceConfig = filterUnitSandbox // {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = installGuard;
+      Restart = "on-failure";
+      RestartSec = "2s";
+    };
+  };
+  systemd.services.nftables.unitConfig.StartLimitIntervalSec = 0;
+  systemd.services.nftables.serviceConfig = filterUnitSandbox // {
+    # Backstop for gateway-guard, which normally loads the guard first. installGuard
+    # loads the guard only when no table exists, so an existing policy or guard is
+    # never replaced here. It must stay the first ExecStartPre so that a later failing
+    # ExecStartPre still leaves the guard in place.
     ExecStartPre = [ installGuard ];
     # Stopping replaces the policy with the guard in one transaction and never
     # leaves the table empty.
@@ -176,6 +238,15 @@ in
     RestartSteps = 4;
     RestartMaxDelaySec = "60s";
   };
+  # Callable by operators and tests.
+  environment.systemPackages = [ rulesetCheck ];
+  # Runs from the new generation's switch script before anything is activated. Each
+  # ruleset is loaded into the running kernel with --check, which catches rules the
+  # target kernel cannot accept and that the build-time check (in an in-process kernel)
+  # cannot see. The second ExecStart entry of the nftables service is its rules script.
+  system.preSwitchChecks.gateway-ruleset = ''
+    ${rulesetCheck}/bin/gateway-ruleset-check ${builtins.elemAt config.systemd.services.nftables.serviceConfig.ExecStart 1} ${guard}
+  '';
   networking.firewall.enable = false;
   networking.nftables = {
     # The build sandbox has no host user database; runtime resolves the service UID.

@@ -42,6 +42,19 @@ pkgs.testers.runNixOSTest {
           services.keepalived.extraConfig = lib.mkAfter "# next generation\n";
           services.openssh.settings.ClientAliveInterval = 30;
         };
+        # The rule passes nft's parser but the kernel refuses it: a set cannot take
+        # more elements than its size. Only the pre-switch check can catch it, so the
+        # build-time check is off for this specialisation.
+        specialisation.bad-firewall.configuration = {
+          networking.nftables.checkRuleset = false;
+          networking.nftables.tables.gateway.content = lib.mkAfter ''
+            set overfull {
+              type ipv4_addr;
+              size 1;
+              elements = { 192.0.2.1, 192.0.2.2 }
+            }
+          '';
+        };
       };
     lan =
       { lib, ... }:
