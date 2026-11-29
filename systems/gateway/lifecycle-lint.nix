@@ -35,24 +35,18 @@ let
     "sops-install-secrets.service"
     "nftables.service"
   ];
+  # Upholds= restarts the unit whenever the provider restarts, so it couples the
+  # same way as the strong dependencies.
   strongKeys = [
     "Requires"
     "BindsTo"
     "PartOf"
     "Requisite"
+    "Upholds"
   ];
-  # boot-complete.target may order its Requisite= on nftables; nothing else may.
-  allowedStrongEdge =
-    name: key: dependency:
-    name == "boot-complete.target" && key == "Requisite" && dependency == "nftables.service";
   strongEdges = offending (
-    name: unit:
-    lib.any (
-      key:
-      lib.any (dependency: builtins.elem dependency providers && !allowedStrongEdge name key dependency) (
-        words key unit
-      )
-    ) strongKeys
+    _: unit:
+    lib.any (key: lib.any (dependency: builtins.elem dependency providers) (words key unit)) strongKeys
   );
 
   upstreamWaits = offending (_: unit: lib.hasInfix "systemd-networkd-wait-online@" unit.text);
@@ -69,11 +63,15 @@ let
         ++ lib.toList (service.serviceConfig.ExecStopPost or [ ])
       )
     );
+  # A command line that takes a link down, such as `ip link set wan0 down`.
+  linkDownCommand = line: lib.hasInfix "ip link set" line && lib.hasInfix " down" line;
   teardowns = builtins.attrNames (
     lib.filterAttrs (
       _: service:
       lib.hasInfix "networkctl down" (stopCommands service)
       || lib.hasInfix "forwarding=0" (stopCommands service)
+      || lib.hasInfix "ip_forward=0" (stopCommands service)
+      || lib.any linkDownCommand (lib.splitString "\n" (stopCommands service))
     ) services
   );
 
@@ -88,19 +86,26 @@ let
     "on-abort"
     "on-watchdog"
   ];
+  # Units that wait for sops-install-secrets, which fails while a secret is broken.
+  sopsDependents = offending (
+    _: unit: builtins.elem "sops-install-secrets.service" (words "Wants" unit ++ words "Requires" unit)
+  );
+  hitsStartLimit =
+    name: !builtins.hasAttr name units || effective "StartLimitIntervalSec" units.${name} != "0";
   fragile = lib.filter (
-    name:
-    !builtins.hasAttr name units
-    || !builtins.elem (effective "Restart" units.${name}) restartPolicies
-    || effective "StartLimitIntervalSec" units.${name} != "0"
+    name: hitsStartLimit name || !builtins.elem (effective "Restart" units.${name}) restartPolicies
   ) criticalUnits;
+  # A timer-driven unit has no restart policy to check, but a start limit would still leave it failed.
+  limited = lib.filter hitsStartLimit sopsDependents;
 
   # The guard and the packet filter must be loaded before networkd raises a link.
   missingPreTarget =
     lib.filter
       (
         name:
-        !builtins.hasAttr name units || !builtins.elem "network-pre.target" (words "Before" units.${name})
+        !builtins.hasAttr name units
+        || !builtins.elem "network-pre.target" (words "Before" units.${name})
+        || !builtins.elem "network-pre.target" (words "Wants" units.${name})
       )
       [
         "nftables.service"
@@ -111,7 +116,7 @@ in
   assertions = [
     {
       assertion = strongEdges == [ ];
-      message = "Units must not Requires=, BindsTo=, PartOf= or Requisite= systemd-networkd, sops-install-secrets or nftables; use Wants= and After= instead: ${toString strongEdges}";
+      message = "Units must not Requires=, BindsTo=, PartOf=, Requisite= or Upholds= systemd-networkd, sops-install-secrets or nftables; use Wants= and After= instead: ${toString strongEdges}";
     }
     {
       assertion = upstreamWaits == [ ];
@@ -119,7 +124,7 @@ in
     }
     {
       assertion = teardowns == [ ];
-      message = "Stopping a unit must not bring links down or disable forwarding; remove the networkctl down or forwarding=0 step: ${toString teardowns}";
+      message = "Stopping a unit must not bring links down or disable forwarding; remove the networkctl down, ip link set ... down, forwarding=0 or ip_forward=0 step: ${toString teardowns}";
     }
     {
       assertion = !keepalivedStartsFromStore;
@@ -130,8 +135,12 @@ in
       message = "Critical units must exist, restart with Restart=always, on-failure, on-abnormal, on-abort or on-watchdog, and set StartLimitIntervalSec=0 last: ${toString fragile}";
     }
     {
+      assertion = limited == [ ];
+      message = "Units that Wants= or Requires= sops-install-secrets must set StartLimitIntervalSec=0 last, so a broken secret never leaves them failed for good: ${toString limited}";
+    }
+    {
       assertion = missingPreTarget == [ ];
-      message = "The packet filter must be Before=network-pre.target so it is loaded before any link is raised: ${toString missingPreTarget}";
+      message = "The guard and the packet filter must be Wants= and Before=network-pre.target so they are loaded before any link is raised: ${toString missingPreTarget}";
     }
   ];
 }

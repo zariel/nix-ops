@@ -77,6 +77,8 @@ in
     '';
   };
 
+  # They need the sops-decrypted TSIG credential, so they restart with backoff and
+  # without a start limit instead of ending permanently failed while sops is broken.
   systemd.services.bind = {
     wants = [
       "sops-install-secrets.service"
@@ -86,9 +88,12 @@ in
       "sops-install-secrets.service"
       "link-configured@lo.service"
     ];
+    startLimitIntervalSec = 0;
     serviceConfig = {
       LoadCredential = [ credential ];
       UMask = "0077";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
     };
     preStart = lib.mkAfter ''
       secret=$(cat "$CREDENTIALS_DIRECTORY/ddns-secret")
@@ -129,6 +134,8 @@ in
       }) dns.reverseZones;
     };
   };
+  # They need the sops-decrypted TSIG credential, so they restart with backoff and
+  # without a start limit instead of ending permanently failed while sops is broken.
   systemd.services.kea-dhcp-ddns-server = {
     wants = [
       "sops-install-secrets.service"
@@ -140,7 +147,13 @@ in
       "link-configured@lo.service"
       "bind.service"
     ];
-    serviceConfig.LoadCredential = [ credential ];
+    startLimitIntervalSec = 0;
+    serviceConfig = {
+      LoadCredential = [ credential ];
+      RestartSec = "1s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
+    };
   };
   # DNS availability must not determine whether clients can obtain a lease.
   systemd.services.kea-dhcp4-server = {

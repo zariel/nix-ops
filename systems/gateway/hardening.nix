@@ -210,6 +210,8 @@ in
       };
     };
     ddclient = lib.mkIf config.services.ddclient.enable {
+      # It needs the sops-decrypted token, so a broken sops must not leave it failed for good.
+      startLimitIntervalSec = 0;
       serviceConfig = sandbox // {
         # The root pre-start step installs the config for the dynamic user.
         CapabilityBoundingSet = [
