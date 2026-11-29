@@ -88,10 +88,10 @@ The shared resolver VIP `10.254.253.53` stays on the independent DNS hosts.
 
 Changes are staged across `../vyos-config`, this gateway branch and `../home-ops`.
 VyOS gains compatibility listeners before clients switch; its container bridge
-and BGP announcement shrink to `/26`. NixOS serves only the dedicated endpoints,
-except that, like VyOS NAT rule 305, it redirects NTP sent to `10.254.254.1`
-from transit to `10.5.0.10`: the NAS still uses the old address (observed
-2026-11-29). Drop the redirect once the NAS is reconfigured.
+and BGP announcement shrink to `/26`. NixOS serves only the dedicated endpoints.
+VyOS NAT rule 305, which redirected NTP sent to `10.254.254.1` from transit,
+has no counterpart: its last client, the NAS, takes time from Beefchunk's
+loopback `10.254.254.10` since 2026-11-29.
 Deploy the new service DNS records before updating the metrics target, and migrate
 NTP/PXE clients before cutover. The canonical policy documents ordering, rollback,
 NetBox activation and the legacy `/24` hold. The service-address migration was

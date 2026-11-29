@@ -341,8 +341,11 @@ pkgs.testers.runNixOSTest {
     router.succeed("ip -6 route add fd42:dfb5:24e4:1::/64 via fd00:40::2")
     router.fail("ip netns exec trusted curl -gfsS --max-time 2 http://[fd00:40::2]:8081")
     router.fail("ip netns exec trusted curl -gfsS --max-time 2 http://[fd42:dfb5:24e4:1::2]:8081")
+    # Transit carries no IPv6 services: the router answers its pings only.
     router.succeed("python -m http.server 8081 --bind :: >/tmp/router-ipv6.log 2>&1 &")
-    router.wait_until_succeeds("ip netns exec transit curl -gfsS --max-time 2 http://[fd00:3001::1]:8081")
+    router.wait_until_succeeds("curl -gfsS --max-time 2 http://[::1]:8081")
+    router.succeed("ip netns exec transit ping -6 -c 1 -W 2 fd00:3001::1")
+    router.fail("ip netns exec transit curl -gfsS --max-time 2 http://[fd00:3001::1]:8081")
     router.fail("ip netns exec guest curl -gfsS --max-time 2 http://[fd00:30::1]:8081")
 
     # Check reservations, pool options, vendor discovery and boot selection

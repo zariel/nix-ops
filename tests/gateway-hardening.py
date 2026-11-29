@@ -75,9 +75,6 @@ assert "server error:" in upload_output, upload_output
 gateway.fail("test -e /var/lib/tftpboot/forbidden")
 
 lan.succeed("ip netns exec trusted python -c " + shlex.quote('import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3); s.sendto(bytes([0x23])+bytes(47),("10.5.0.10",123)); response=s.recv(512); assert len(response)>=48 and response[0]&7==4'))
-# The NAS still asks the router identity for time across transit.
-lan.succeed("ip route replace 10.254.254.1/32 via 10.254.0.0 dev core")
-lan.succeed("python -c " + shlex.quote('import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("10.254.0.1",0)); s.settimeout(3); s.sendto(bytes([0x23])+bytes(47),("10.254.254.1",123)); response=s.recv(512); assert len(response)>=48 and response[0]&7==4'))
 gateway.succeed('curl -fsS http://10.5.0.11:9100/metrics | grep "^node_timex_offset_seconds"')
 # Failed units are visible to monitoring.
 gateway.succeed("curl -fsS http://10.5.0.11:9100/metrics | grep -F 'node_systemd_unit_state{name=\"nftables.service\",state=\"active\"' | grep ' 1$'")
