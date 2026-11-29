@@ -225,6 +225,12 @@ pkgs.testers.runNixOSTest {
     router.fail("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.2.70:444")
     router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.2.70:443")
 
+    # Home Assistant reaches Trusted devices, such as Kodi, from the pod network only.
+    router.succeed("ip netns exec trusted ip addr add 10.1.2.54/24 dev peer")
+    router.succeed("ip netns exec trusted python -m http.server 8080 --bind 10.1.2.54 >/tmp/kodi.log 2>&1 &")
+    router.wait_until_succeeds("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.2.54:8080")
+    router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.2.54:8080")
+
     # Certificate uploads and the UniFi controller must be reachable only from routed pods.
     for zone, address in (("lan", "10.1.0.23"), ("servers", "10.1.1.30")):
         router.succeed(f"ip netns exec {zone} ip addr add {address}/24 dev peer")
