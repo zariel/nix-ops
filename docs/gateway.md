@@ -627,7 +627,10 @@ Trusted clients, blocked public Roon ARC access,
 torrent forwarding and CAKE latency. Test guest/IoT isolation from real clients too.
 The isolated VM checks cover packet policy, native application startup, namespace
 isolation and BGP route installation/withdrawal through an independent peer's
-kernel routing table. They cannot prove ISP negotiation, switch LACP compatibility
+kernel routing table. `gateway-deploy` switches the running system to a new
+generation over SSH and back, as deploy-rs and its magic rollback do, and checks
+that administration through Trusted and `rescue0`, an open SSH session, both
+VIPs and the WAN lease survive, with keepalived reloaded rather than restarted. They cannot prove ISP negotiation, switch LACP compatibility
 or migrated application data.
 
 ## Staged UniFi OS Server

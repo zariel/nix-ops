@@ -70,8 +70,11 @@ in
     '';
   };
 
+  # The waits are bound to networkd, so requiring them would restart keepalived
+  # with every networkd restart a deploy makes; wanting them still orders the
+  # first start after the links.
   systemd.services.keepalived = {
-    requires = ready;
+    wants = ready;
     after = ready;
     # A restart drops both VIPs to the WAN-less backup for the preempt delay.
     reloadIfChanged = true;

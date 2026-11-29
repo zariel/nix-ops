@@ -161,8 +161,10 @@ in
 
   # Kea requires its subnet interfaces and addresses at startup. Wait only for
   # the LANs, so WAN availability and unplugged spare ports do not gate DHCP.
+  # Wanted rather than required: the waits are bound to networkd, and a deploy
+  # that restarts networkd must not restart Kea.
   systemd.services.kea-dhcp4-server = lib.mkIf config.systemd.network.enable {
-    requires = networkReady;
+    wants = networkReady;
     after = networkReady;
   };
 
