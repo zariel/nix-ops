@@ -1,6 +1,7 @@
 """Exercise DHCP over the wire from a client network namespace."""
 
 import json
+import os
 import secrets
 import socket
 import struct
@@ -126,6 +127,8 @@ _, _, _, options = exchange(reserved_mac)
 assert 43 not in options
 
 pool = {f"{prefix}.{host}" for host in range(200, 240 if zone == "roon" else 255)}
+# Addresses held by hosts Kea has no lease for; ping-check must not offer them.
+occupied = set(os.environ.get("OCCUPIED", "").split())
 
 # Roon devices are reserved on ROON only; on Trusted they are ordinary clients.
 if zone == "trusted":
@@ -150,7 +153,7 @@ if lease.exists():
                 assert str(error).startswith("No DHCP response"), error
                 break
             allocated.add(address)
-        assert allocated == pool, sorted(allocated ^ pool)
+        assert allocated == pool - occupied, sorted(allocated ^ (pool - occupied))
 else:
     address, _, _, _ = exchange("02:00:00:00:00:01")
     assert address in pool, address

@@ -87,6 +87,8 @@ pkgs.testers.runNixOSTest {
     # Spans the 31 s startup IGMP query interval and the 30 s PIM hello interval.
     router.succeed("ip netns exec inside timeout 70 tcpdump -Z root -U -nn -i peer -w /tmp/multicast.pcap 'igmp or ip proto 103' >/tmp/tcpdump.log 2>&1 &")
     router.succeed("ip -6 addr add fd74:f571:d3bd:20::1/64 dev bond0.20 nodad; ip -n inside -6 addr add fd74:f571:d3bd:20::10/64 dev peer nodad")
+    # The VRRP report covers both VIPs; servers needs only its interface here.
+    router.succeed("ip link add bond0.10 type dummy; ip link set bond0.10 up; ip addr add 10.1.1.1/24 dev bond0.10")
     router.succeed("ip netns exec outside python -m http.server 8080 >/tmp/http.log 2>&1 &")
     router.wait_until_succeeds("ip netns exec inside curl -fsS --max-time 2 http://198.18.0.2:8080")
     router.succeed("ip netns exec inside python -c 'import socket,time; s=socket.create_connection((\"198.18.0.2\",8080)); open(\"/tmp/flow-ready\",\"w\").close(); time.sleep(180)' >/tmp/flow.log 2>&1 &")
@@ -137,6 +139,8 @@ pkgs.testers.runNixOSTest {
     rules = [entry["rule"] for entry in kernel["nftables"] if "rule" in entry]
     assert any(expression.get("counter", {}).get("packets", 0) > 0 for rule in rules for expression in rule["expr"])
     assert "239.1.2.3" in report("igmp")
+    vrrp = report("vrrp")
+    assert "10.1.2.1/24" in vrrp and "10.1.1.1/24" in vrrp, vrrp
 
     # The gateway owns the IGMP querier role and emits no PIM control traffic.
     router.wait_until_fails("pgrep -x tcpdump", timeout=90)

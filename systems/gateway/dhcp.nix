@@ -22,6 +22,19 @@ in
     enable = true;
     settings = {
       authoritative = true;
+      # As VyOS's ping-check does, probe an address before offering it, so a
+      # client still holding a lease Kea has no record of keeps its address.
+      hooks-libraries = [
+        {
+          library = "${config.services.kea.package}/lib/kea/hooks/libdhcp_ping_check.so";
+          parameters = {
+            enable-ping-check = true;
+            min-ping-requests = 1;
+            reply-timeout = 100;
+            ping-cltt-secs = 60;
+          };
+        }
+      ];
       valid-lifetime = 28800;
       dhcp-ddns.enable-updates = true;
       ddns-override-no-update = true;

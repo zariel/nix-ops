@@ -1,10 +1,11 @@
-{ lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
-  # Hyperoptic advertises two equal-preference IPv6 default routers, but one
-  # drops traffic from the delegated prefix (confirmed 2026-10-30). Keep WAN
-  # IPv6 off until the ISP fixes it; trusted/IoT ULA must stay available for
-  # Matter independently of WAN connectivity.
-  ipv6WanEnabled = false;
+  ipv6WanEnabled = import ./wan-ipv6.nix;
   vlans = {
     "10" = {
       addresses = [ "10.1.1.5/32" ];
@@ -74,9 +75,42 @@ in
   networking.networkmanager.enable = false;
   networking.nameservers = [ "1.1.1.1" ] ++ lib.optional ipv6WanEnabled "2606:4700:4700::1111";
   services.resolved.enable = true;
+  # Routing and the WAN link fail closed: without a loaded ruleset the gateway
+  # neither forwards nor exposes wan0. Stopping nftables, including at
+  # shutdown, withdraws both before the ruleset is removed.
+  systemd.services.gateway-routing = {
+    description = "Enable forwarding and the WAN link behind the loaded firewall";
+    # Starting or restarting nftables brings routing back with the ruleset.
+    wantedBy = [
+      "multi-user.target"
+      "nftables.service"
+    ];
+    requires = [ "nftables.service" ];
+    partOf = [ "nftables.service" ];
+    after = [
+      "nftables.service"
+      "systemd-networkd.service"
+    ];
+    wants = [ "systemd-networkd.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = [
+        "${pkgs.procps}/bin/sysctl -w net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1"
+        "${config.systemd.package}/bin/networkctl up wan0"
+      ];
+      ExecStop = [
+        "-${config.systemd.package}/bin/networkctl down wan0"
+        "${pkgs.procps}/bin/sysctl -w net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0"
+      ];
+    };
+  };
   boot.kernel.sysctl = {
-    "net.ipv4.ip_forward" = 1;
-    "net.ipv6.conf.all.forwarding" = 1;
+    # Forwarding is enabled by gateway-routing once the firewall is loaded.
+    "net.ipv4.conf.all.accept_redirects" = 0;
+    "net.ipv4.conf.default.accept_redirects" = 0;
+    "net.ipv6.conf.all.accept_redirects" = 0;
+    "net.ipv6.conf.default.accept_redirects" = 0;
     "net.ipv4.conf.all.rp_filter" = 0;
     "net.ipv4.conf.default.rp_filter" = 0;
     "net.ipv4.conf.all.send_redirects" = 0;
@@ -91,6 +125,10 @@ in
     enable = true;
     # Unplugged spare interfaces and absent WAN must not stall boot.
     wait-online.enable = false;
+    # The per-interface waits that keepalived and Kea depend on must outlast a
+    # switch that boots more slowly than the gateway after a power cut; a
+    # timeout would fail those units permanently.
+    wait-online.timeout = 0;
     config.networkConfig = {
       ManageForeignRoutes = false;
       ManageForeignRoutingPolicyRules = false;
@@ -214,9 +252,13 @@ in
       };
       "30-wan" = {
         matchConfig.Name = "wan0";
+        # gateway-routing raises the link once the firewall is loaded.
+        linkConfig.ActivationPolicy = "manual";
         networkConfig = {
           DHCP = if ipv6WanEnabled then "yes" else "ipv4";
           IPv6AcceptRA = ipv6WanEnabled;
+          # A networkd restart must not release the lease and renumber the WAN.
+          KeepConfiguration = "dynamic-on-stop";
         };
         dhcpV4Config = {
           UseHostname = false;

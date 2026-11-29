@@ -218,7 +218,8 @@
         };
         gateway = mkDeploy {
           name = "gateway";
-          addr = "10.1.0.1";
+          # On-link from trusted whichever gateway holds the VIPs.
+          addr = "10.1.2.5";
         };
         ash = mkDeploy {
           name = "ash";

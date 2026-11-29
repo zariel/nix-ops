@@ -14,6 +14,46 @@ let
                 with open("/run/log-collector/messages", "ab") as output:
                     output.write(data)
   '';
+  # Stands in for api.cloudflare.com so the test observes ddclient's requests.
+  cloudflareTls = pkgs.runCommand "fake-cloudflare-tls" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 36500 \
+      -subj /CN=198.18.0.1 -addext subjectAltName=IP:198.18.0.1 \
+      -keyout $out/key.pem -out $out/cert.pem
+  '';
+  cloudflare = pkgs.writeText "fake-cloudflare.py" ''
+    import http.server, json, ssl
+    RECORDS = {
+        "/client/v4/zones/?name=cbannister.casa": [{"name": "cbannister.casa", "id": "zone1"}],
+        "/client/v4/zones/zone1/dns_records?type=A&name=ipv4.cbannister.casa":
+            [{"name": "ipv4.cbannister.casa", "id": "record1", "content": "192.0.2.1"}],
+    }
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def reply(self, result):
+            body = json.dumps({"success": result is not None, "result": result}).encode()
+            self.send_response(200 if result is not None else 404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def record(self, body):
+            with open("/run/fake-cloudflare/requests", "a") as log:
+                log.write(json.dumps({"method": self.command, "path": self.path,
+                    "authorization": self.headers.get("Authorization"), "body": body}) + "\n")
+        def do_GET(self):
+            self.record(None)
+            self.reply(RECORDS.get(self.path))
+        def do_PATCH(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.record(body)
+            ok = self.path == "/client/v4/zones/zone1/dns_records/record1"
+            self.reply({"content": body["content"]} if ok else None)
+    server = http.server.HTTPServer(("198.18.0.1", 443), Handler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain("${cloudflareTls}/cert.pem", "${cloudflareTls}/key.pem")
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()
+  '';
   build = pkgs.writeText "gateway-build.nix" ''
     derivation {
       name = "gateway-sandbox-check";
@@ -52,6 +92,15 @@ pkgs.testers.runNixOSTest {
         sopsFile = lib.mkForce ./fixtures/dhcp-dns-secret.yaml;
         key = lib.mkForce "tsig_secret";
       };
+      sops.secrets.gateway-cloudflare = {
+        sopsFile = lib.mkForce ./fixtures/dhcp-dns-secret.yaml;
+        key = lib.mkForce "tsig_secret";
+      };
+      services.ddclient.server = "198.18.0.1/client/v4";
+      security.pki.certificateFiles = [ "${cloudflareTls}/cert.pem" ];
+      # The test runs the update once the WAN lease is in place.
+      systemd.services.ddclient.wantedBy = lib.mkForce [ ];
+      systemd.timers.ddclient.wantedBy = lib.mkForce [ ];
       systemd.services.spamhaus-drop-update.wantedBy = lib.mkForce [ ];
       systemd.timers.spamhaus-drop-update.wantedBy = lib.mkForce [ ];
       users.users.chris.openssh.authorizedKeys.keys = [ keys.snakeOilEd25519PublicKey ];
@@ -147,6 +196,16 @@ pkgs.testers.runNixOSTest {
           bind-interfaces = true;
           dhcp-range = "198.18.0.100,198.18.0.200,255.255.255.0,1h";
           dhcp-option = [ "option:router,198.18.0.1" ];
+        };
+      };
+      systemd.services.fake-cloudflare = {
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network-online.target" ];
+        wants = [ "network-online.target" ];
+        serviceConfig = {
+          ExecStart = "${pkgs.python3.interpreter} ${cloudflare}";
+          RuntimeDirectory = "fake-cloudflare";
+          Restart = "on-failure";
         };
       };
     };

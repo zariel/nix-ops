@@ -211,7 +211,9 @@ pkgs.testers.runNixOSTest {
                     '{"type":"metadata","records":0}',
                     '{"cidr":"2001:db8:bad::/64"}\n{"type":"metadata","records":2}',
                     '{"cidr":"192.0.2.0/24"}\n{"type":"metadata","records":1}',
-                    '{"cidr":"::/0"}\n{"type":"metadata","records":1}'):
+                    '{"cidr":"::/0"}\n{"type":"metadata","records":1}',
+                    '{"cidr":"fd00::/8"}\n{"type":"metadata","records":1}',
+                    '{"cidr":"2001::/12"}\n{"type":"metadata","records":1}'):
         router.succeed("printf %s " + shlex.quote(invalid) + " > /var/lib/feed-fixture/drop_v6.json")
         update(success=False)
         assert sets() == installed

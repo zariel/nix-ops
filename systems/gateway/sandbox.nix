@@ -6,6 +6,7 @@
     "-/run/dbus/system_bus_socket"
     "-/nix/var/nix/daemon-socket"
     "-/run/secrets"
+    "-/run/secrets.d"
     "-/etc/ssh"
   ];
   PrivateDevices = true;

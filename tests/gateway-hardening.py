@@ -1,3 +1,4 @@
+import json
 import shlex
 
 def kernel_warning(marker):
@@ -36,6 +37,35 @@ gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wa
 gateway.succeed("test -s /var/lib/frr/pimd.db; hostname -s | grep -x gateway")
 gateway.wait_until_succeeds("ip route get 10.45.0.2 | grep 'via 10.254.0.1'")
 
+# Unsolicited WAN connections are dropped and logged off the box.
+wan_address = gateway.succeed("ip -4 -o addr show dev wan0 | awk '{print $4}' | cut -d/ -f1").strip()
+isp.fail(f"timeout 3 bash -c 'echo > /dev/tcp/{wan_address}/22'")
+lan.wait_until_succeeds("grep 'gateway-wan-drop: .*DPT=22' /run/log-collector/messages", timeout=60)
+
+# Routing and the WAN link exist only while the ruleset is loaded.
+gateway.succeed("sysctl -n net.ipv4.ip_forward | grep -x 1")
+gateway.succeed("systemctl stop nftables.service")
+gateway.succeed("sysctl -n net.ipv4.ip_forward | grep -x 0; sysctl -n net.ipv6.conf.all.forwarding | grep -x 0")
+gateway.succeed("ip link show wan0 | grep -v 'state UP'")
+gateway.succeed("systemctl start nftables.service")
+gateway.succeed("sysctl -n net.ipv4.ip_forward | grep -x 1")
+gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
+
+# The sandboxed ddclient publishes wan0's address with the sops token, which
+# systemd hands it as a credential while /run/secrets stays hidden.
+wan_address = gateway.succeed("ip -4 -o addr show dev wan0 | awk '{print $4}' | cut -d/ -f1").strip()
+token = gateway.succeed("cat /run/secrets/gateway-cloudflare").strip()
+isp.wait_for_open_port(443, "198.18.0.1")
+gateway.succeed("systemctl start ddclient.service")
+requests = [json.loads(line) for line in isp.succeed("cat /run/fake-cloudflare/requests").splitlines()]
+updates = [request for request in requests if request["method"] == "PATCH"]
+assert updates == [{
+    "method": "PATCH",
+    "path": "/client/v4/zones/zone1/dns_records/record1",
+    "authorization": f"Bearer {token}",
+    "body": {"content": wan_address},
+}], requests
+
 lan.succeed("ip netns add trusted; ip link add peer link eth1 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1")
 lan.wait_until_succeeds("ip netns exec trusted curl -fsS --max-time 2 http://10.5.0.8/assets/probe | grep hardened-boot-assets")
 lan.succeed("ip netns exec trusted python /etc/gateway-dhcp.py trusted")
@@ -45,7 +75,12 @@ assert "server error:" in upload_output, upload_output
 gateway.fail("test -e /var/lib/tftpboot/forbidden")
 
 lan.succeed("ip netns exec trusted python -c " + shlex.quote('import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.settimeout(3); s.sendto(bytes([0x23])+bytes(47),("10.5.0.10",123)); response=s.recv(512); assert len(response)>=48 and response[0]&7==4'))
+# The NAS still asks the router identity for time across transit.
+lan.succeed("ip route replace 10.254.254.1/32 via 10.254.0.0 dev core")
+lan.succeed("python -c " + shlex.quote('import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(("10.254.0.1",0)); s.settimeout(3); s.sendto(bytes([0x23])+bytes(47),("10.254.254.1",123)); response=s.recv(512); assert len(response)>=48 and response[0]&7==4'))
 gateway.succeed('curl -fsS http://10.5.0.11:9100/metrics | grep "^node_timex_offset_seconds"')
+# Failed units are visible to monitoring.
+gateway.succeed("curl -fsS http://10.5.0.11:9100/metrics | grep -F 'node_systemd_unit_state{name=\"nftables.service\",state=\"active\"' | grep ' 1$'")
 
 # Verify the live process identity and mount protections through the kernel.
 for unit in ("atftpd", "syslog", "discovery-reflector"):
@@ -66,6 +101,8 @@ lan.wait_until_succeeds("grep gateway-hardening-log /run/log-collector/messages"
 # Preserve administrative privilege transitions and sandboxed Nix builds.
 ssh = "ip netns exec trusted ssh -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR chris@10.1.2.5 "
 lan.succeed(ssh + "'sudo -n id -u | grep -x 0'")
+# Logins are recorded off the box.
+lan.wait_until_succeeds("grep 'Accepted publickey for chris' /run/log-collector/messages", timeout=60)
 lan.succeed(ssh + "'printf uploaded-asset > /var/lib/gateway/matchbox/assets/uploaded; chmod 0644 /var/lib/gateway/matchbox/assets/uploaded'")
 lan.succeed("ip netns exec trusted curl -fsS --max-time 2 http://10.5.0.8/assets/uploaded | grep -x uploaded-asset")
 lan.succeed(ssh + shlex.quote("nix-build /etc/gateway-build.nix --no-out-link --option sandbox true --option substituters '' --option builders '' > /tmp/build-result 2>/tmp/build-log || { cat /tmp/build-log; exit 1; }"))

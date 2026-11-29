@@ -46,6 +46,9 @@ let
   chains = lib.concatMapStringsSep "\n" (flow: ''
     chain ${flow.chain} {
       ${lib.concatMapStringsSep "\n" (renderRule flow.family) flow.rules}
+      ${lib.optionalString (flow.source == "wan") ''
+        ct state new limit rate 6/minute burst 10 packets log prefix "gateway-wan-drop: " level warn
+      ''}
       counter drop
     }
   '') flows;
@@ -124,9 +127,12 @@ in
             iifname "lo" accept
             # Lease bootstrap must work before a default route exists for source validation.
             iifname "wan0" meta nfproto ipv4 udp sport 67 udp dport 68 accept
-            iifname "wan0" meta nfproto ipv6 udp sport 547 udp dport 546 accept
+            ${lib.optionalString (import ./wan-ipv6.nix) ''
+              iifname "wan0" meta nfproto ipv6 udp sport 547 udp dport 546 accept
+            ''}
             # Loose source validation permits asymmetric routing but rejects unroutable WAN sources.
             iifname "wan0" meta nfproto ipv4 fib saddr oif missing counter drop
+            iifname "wan0" ip6 saddr != :: fib saddr oif missing counter drop
             ct state invalid drop
             ct state established,related accept
             # The OOB port is in no zone. Input from a VRF member is seen on the VRF
@@ -137,11 +143,15 @@ in
           chain forward {
             type filter hook forward priority filter; policy drop;
             iifname "wan0" meta nfproto ipv4 fib saddr oif missing counter drop
+            iifname "wan0" ip6 saddr != :: fib saddr oif missing counter drop
             ct state invalid drop
             ct state established,related accept
             # A zone includes all its interfaces, including WireGuard -> trusted.
+            # Hosts on the ISP segment must not relay through the WAN address.
             ${lib.concatStringsSep "\n" (
-              lib.mapAttrsToList (_: ifs: "iifname ${interfaces ifs} oifname ${interfaces ifs} accept") zones
+              lib.mapAttrsToList (_: ifs: "iifname ${interfaces ifs} oifname ${interfaces ifs} accept") (
+                removeAttrs zones [ "wan" ]
+              )
             )}
             ${dispatch "forward"}
           }
@@ -177,6 +187,9 @@ in
             iifname { "bond0.20", "bond0.40", "wg01" } ip daddr != @dns_vips meta l4proto { tcp, udp } th dport 53 counter dnat ip to 10.254.253.53
             # Management NTP interception applies to VLAN 100.
             iifname { "bond0.100", "bond0.10", "bond0.20", "bond0.40", "wg01" } ip daddr != ${addresses.ntp} udp dport 123 counter dnat ip to ${addresses.ntp}
+            # The NAS (10.254.1.101) still queries the router identity for time,
+            # as VyOS NAT rule 305 allows; seen live on 2026-11-29.
+            iifname "bond0.3001" ip daddr 10.254.254.1 udp dport 123 counter dnat ip to ${addresses.ntp}
             iifname "wan0" tcp dport 50413 counter dnat ip to 10.45.0.24:50413
           }
           chain postrouting {

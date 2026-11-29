@@ -129,7 +129,11 @@ in
     pim6d.enable = true;
     config = builtins.readFile ./frr.conf;
   };
-  services.prometheus.exporters.node.listenAddress = addresses.metrics;
+  services.prometheus.exporters.node = {
+    listenAddress = addresses.metrics;
+    # Reports failed units, such as nftables or spamhaus-drop.
+    enabledCollectors = [ "systemd" ];
+  };
   # The exporter binds the loopback identity, which must exist before startup.
   systemd.services.chronyd = {
     requires = [ "systemd-networkd-wait-online@lo.service" ];
@@ -142,7 +146,13 @@ in
   services.openssh.settings = {
     PasswordAuthentication = false;
     KbdInteractiveAuthentication = false;
+    # Deploys log in as chris and use sudo.
+    PermitRootLogin = "no";
   };
+  # Break-glass login on the PiKVM and serial consoles, and for emergency mode,
+  # must not depend on the network or on sops. The password is the 1Password
+  # item "gateway root console".
+  users.users.root.hashedPassword = "$y$j9T$9wOEd71.O5C7fN/7kEx3C0$ZlAJ.Z1vpQAk71.3ARUGCDkwbwHillePGC0xVECO8yB";
   services.chrony = {
     enable = true;
     servers = [
@@ -170,7 +180,9 @@ in
     extraConfig = ''
       $WorkDirectory /var/lib/rsyslog
       module(load="imjournal" StateFile="/var/lib/rsyslog/imjournal.state")
-      kern.warning action(type="omfwd" target="10.45.0.2" port="6001"
+      # Firewall drop logs, logins, sudo and daemon state changes leave the box,
+      # so a local root cannot erase the record of how it got there.
+      kern.warning;auth,authpriv.*;daemon.notice action(type="omfwd" target="10.45.0.2" port="6001"
         protocol="tcp" TCP_Framing="octet-counted" template="RSYSLOG_SyslogProtocol23Format"
         action.resumeRetryCount="-1" queue.type="LinkedList" queue.size="10000")
     '';
@@ -205,7 +217,23 @@ in
     };
   };
   # Resolved must not answer or join mDNS on the reflected VLANs.
-  services.resolved.settings.Resolve.MulticastDNS = false;
+  services.resolved.settings.Resolve = {
+    MulticastDNS = false;
+    LLMNR = false;
+  };
+  # WireGuard clients find the WAN address through this DNS-only record.
+  services.ddclient = {
+    enable = true;
+    protocol = "cloudflare";
+    zone = "cbannister.casa";
+    domains = [ "ipv4.cbannister.casa" ];
+    username = "token";
+    # Read by the privileged pre-start step, which fills in the runtime config.
+    passwordFile = "$CREDENTIALS_DIRECTORY/cloudflare-api-token";
+    usev4 = "ifv4, ifv4=wan0";
+    usev6 = "";
+    interval = "5min";
+  };
 
   environment.systemPackages = with pkgs; [
     tcpdump

@@ -7,6 +7,14 @@
   gatewaySystem,
   ...
 }:
+let
+  # The gateway's SSH host key is also its sops age identity.
+  recipient = lib.head (
+    lib.concatMap (line: lib.defaultTo [ ] (builtins.match " *- &gateway (age1[a-z0-9]+)" line)) (
+      lib.splitString "\n" (builtins.readFile ../../.sops.yaml)
+    )
+  );
+in
 {
   isoImage.storeContents = [ gatewaySystem ];
   # Larger and faster to build than the default xz; an installer is rebuilt
@@ -30,10 +38,24 @@
   environment.systemPackages = [
     (pkgs.writeShellApplication {
       name = "install-gateway";
+      runtimeInputs = [
+        pkgs.openssh
+        pkgs.ssh-to-age
+      ];
       text = ''
         system=$(cat /etc/gateway-system)
         mountpoint -q /mnt || { echo "mount the new root at /mnt first" >&2; exit 1; }
         mountpoint -q /mnt/boot || { echo "mount the ESP at /mnt/boot first" >&2; exit 1; }
+        # Without the VyOS host key no secret decrypts, including WireGuard's.
+        key=/mnt/etc/ssh/ssh_host_ed25519_key
+        if [[ ! -f $key || $(stat -c %u:%a "$key") != 0:600 ]]; then
+          echo "copy the VyOS host key to $key, owned by root with mode 0600" >&2
+          exit 1
+        fi
+        if [[ $(ssh-keygen -y -f "$key" | ssh-to-age) != ${recipient} ]]; then
+          echo "$key is not the gateway's sops identity ${recipient}" >&2
+          exit 1
+        fi
         exec nixos-install --system "$system" --no-root-passwd --no-channel-copy "$@"
       '';
     })

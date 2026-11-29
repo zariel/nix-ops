@@ -11,6 +11,13 @@ let
       blusound-flex-mini-office
     ]
   );
+  wanIpv6 = import ./wan-ipv6.nix;
+  # The Katl lab BGP neighbours in frr.conf.
+  katlPeers = [
+    "10.1.1.110"
+    "10.1.1.111"
+    "10.1.1.112"
+  ];
   inherit (import ./firewall-helpers.nix)
     addressSet
     portSet
@@ -495,8 +502,9 @@ in
       dhcp
       ntp4
       (tcp {
+        saddr = katlPeers;
         dport = 179;
-        comment = "BGP";
+        comment = "BGP from the Katl lab";
       })
       tftp
       (tcp {
@@ -731,17 +739,9 @@ in
         comment = "Wake on LAN";
       })
       ssh
-      (tcp {
-        dport = 8443;
-        comment = "Management HTTPS";
-      })
       (udp {
         dport = 51820;
         comment = "WireGuard";
-      })
-      (tcp {
-        dport = 5201;
-        comment = "Throughput testing";
       })
     ];
     # Trusted clients, including WireGuard peers, may reach every ROON device:
@@ -885,7 +885,8 @@ in
           })
         ]
         ++ icmp6Errors;
-        transit.to.local = [ accept ];
+        # Transit carries no IPv6 routing or services; only ICMPv6 reaches the gateway.
+        transit.to.local = [ icmp6 ];
         trusted.to.local = [
           icmp6
           ssh
@@ -973,6 +974,8 @@ in
           icmp6Errors
           ++ (
             {
+              # Router advertisements, DHCPv6 and the game console forward
+              # matter only once WAN IPv6 is enabled.
               local = [
                 (icmpv6 {
                   icmpv6Type = "mld-listener-query";
@@ -980,12 +983,16 @@ in
                   daddr = "ff02::/16";
                   hopLimit = 1;
                 })
+              ]
+              ++ lib.optionals wanIpv6 [
                 (icmpv6 {
                   icmpv6Type = "nd-router-advert";
                   hopLimit = 255;
                   saddr = "fe80::/10";
                   comment = "ICMPv6";
                 })
+              ]
+              ++ [
                 (icmpv6 {
                   icmpv6Type = "nd-router-solicit";
                   hopLimit = 255;
@@ -1001,13 +1008,15 @@ in
                   hopLimit = 255;
                   comment = "ICMPv6";
                 })
+              ]
+              ++ lib.optionals wanIpv6 [
                 (udp {
                   dport = 546;
                   sport = 547;
                   comment = "DHCPv6 client";
                 })
               ];
-              iot = [
+              iot = lib.optionals wanIpv6 [
                 (tcpUdp {
                   daddr = {
                     mask = "::ffff:ffff:ffff:ffff";

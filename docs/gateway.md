@@ -34,6 +34,9 @@ network; they must not run with the same node addresses.
 - nftables owns filtering, NAT, MSS adjustment and the TFTP conntrack helper.
   Its dedicated `inet gateway` table is replaced atomically; other tables and
   conntrack state are not flushed.
+- ddclient keeps the DNS-only Cloudflare record `ipv4.cbannister.casa`, which
+  WireGuard clients use, at wan0's address, checking every five minutes as
+  VyOS does. Its API token, copied from VyOS, is `secrets/gateway-cloudflare.yaml`.
 - Kea supplies DHCPv4 with persistent memfile leases. Atftpd supplies TFTP.
   Kea D2 updates lease records in the gateway's BIND primary. The three DNS VMs
   serve persistent secondary copies through the DNS VIP.
@@ -85,7 +88,10 @@ The shared resolver VIP `10.254.253.53` stays on the independent DNS hosts.
 
 Changes are staged across `../vyos-config`, this gateway branch and `../home-ops`.
 VyOS gains compatibility listeners before clients switch; its container bridge
-and BGP announcement shrink to `/26`. NixOS serves only the dedicated endpoints.
+and BGP announcement shrink to `/26`. NixOS serves only the dedicated endpoints,
+except that, like VyOS NAT rule 305, it redirects NTP sent to `10.254.254.1`
+from transit to `10.5.0.10`: the NAS still uses the old address (observed
+2026-11-29). Drop the redirect once the NAS is reconfigured.
 Deploy the new service DNS records before updating the metrics target, and migrate
 NTP/PXE clients before cutover. The canonical policy documents ordering, rollback,
 NetBox activation and the legacy `/24` hold. The service-address migration was
@@ -481,13 +487,26 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   Trusted and IoT WAN policy blocks TCP and UDP port 853 for both families.
   The management NTP redirect matches
   `bond0.100`, correcting the old `bond0` match.
-- IPv6 transit-to-router remains permissive. The obsolete container zone and
+- IPv6 from transit reaches the router only as ICMPv6; transit carries no IPv6
+  routing or services. The obsolete container zone and
   its permissions for retired gateway applications are removed.
-  Kernel warnings are forwarded to the existing TCP syslog collector through rsyslog.
-  Drop counters replace VyOS's per-rule logging; inspect `nft list table inet gateway`.
+- Kernel warnings, authentication and sudo records, and daemon notices are
+  forwarded to the existing TCP syslog collector through rsyslog, so they
+  survive a compromised or wiped gateway. New connections from the WAN that
+  the policy drops are logged, rate-limited to 6 a minute, with the prefix
+  `gateway-wan-drop:`; other drops are counters only, as in
+  `nft list table inet gateway`. Node exporter's systemd collector reports
+  failed units, including `nftables` and `spamhaus-drop`.
 - WAN router egress allows DHCP, resolver DNS, NTP, HTTPS, WireGuard, pings and
-  IPv6 link-control traffic. WAN IPv4 source validation is loose to permit
-  asymmetric routes. Torrent ingress requires TCP destination NAT; public Roon
+  IPv6 link-control traffic. WAN source validation is loose for both families
+  to permit asymmetric routes. Traffic in from and back out of wan0 is never
+  forwarded, so hosts on the ISP segment cannot relay through the WAN address.
+  While WAN IPv6 is disabled, the WAN gets no router-advertisement, DHCPv6 or
+  game-console exceptions.
+- Routing fails closed. Forwarding is off at boot, and `gateway-routing`
+  enables it and raises wan0 only after `nftables.service` has loaded the
+  ruleset; stopping nftables, including at shutdown, lowers wan0 and disables
+  forwarding first. ICMP redirects are ignored. Torrent ingress requires TCP destination NAT; public Roon
   ARC access is removed. The live CN/RU transit/WAN policy remains backed by
   the fixed snapshot in `geoip-cn-ru.nft`; refresh it deliberately from a trusted source.
 - mDNS reflection is granted per service and direction between VLAN pairs,
@@ -501,7 +520,7 @@ an outage for its initial OS replacement and eventual kernel maintenance.
 - IPv4 PIM is passive on trusted, IoT and ROON, matching VyOS: FRR remains the IGMP
   querier without PIM neighbor discovery. There are no PIM neighbors, and the
   output policy does not permit PIM control traffic in any case.
-- The pinned kernel is 6.18.63, newer than the 6.18.56 fix for
+- The pinned kernel is 6.18.64, newer than the 6.18.56 fix for
   [CVE-2026-98432](https://kernel.googlesource.com/pub/scm/linux/security/vulns/+/refs/heads/master/cve/published/2026/CVE-2026-98432.mbox).
   VyOS's temporary IPv4-options mitigation is therefore unnecessary here.
 - Driver defaults replace the old offload/ring-buffer/sysctl performance tuning;
@@ -513,6 +532,23 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   and iPXE clients get `http://10.5.0.8/boot.ipxe` on the servers subnet.
 - Matchbox retains `10.5.0.8`, preserving DHCP/PXE references. UniFi discovery
   through DHCP and DNS points to the separate server at `10.1.0.23`.
+- Kea probes each address with a ping before offering it, as VyOS's
+  ping-check does, so a client holding a lease Kea has no record of keeps it.
+- Root has a console password (1Password item "gateway root console") for
+  PiKVM, COM1 and emergency mode, independent of the network and sops. SSH
+  refuses root; deploys log in as `chris`. LLMNR is disabled.
+- The WAN DHCP client sends a client identifier derived from the MAC; VyOS's
+  dhclient sent none, so the ISP may assign a new address at cutover.
+  ddclient corrects `ipv4.cbannister.casa` within five minutes.
+- Not yet hardened, with the reason: BGP towards the core has no password or
+  TTL security, because both need a matching Beefchunk change approved by the
+  operator. WireGuard peers have no preshared keys, which need every client
+  reconfigured. sshd listens on all addresses because binding specific ones
+  would stop it accepting through `vrf-oob`; the firewall and fail-closed WAN
+  restrict it instead.
+- Updates are deliberate rather than automatic (`system.autoUpgrade` is off).
+  Update the flake inputs and deploy at least monthly, and within a week of a
+  security release for the kernel, OpenSSH, WireGuard, nftables, Kea or FRR.
 - Before switching an existing NixOS application-container deployment, stop
   `container@matchbox` and any legacy `podman-*` application units. The native
   service uses the same host data path. Remove unused container/Podman netdevs
@@ -554,13 +590,19 @@ Before the first NixOS boot:
    before cutover so application startup does not depend on WAN downloads.
 2. WireGuard's existing key is encrypted in `secrets/gateway.yaml`. sops-nix
    decrypts it to `/run/secrets/gateway-wireguard`, readable by `systemd-network`;
-   networkd waits for decryption and reloads when the secret changes. Preserve
+   networkd starts after decryption and reloads when the secret changes. A
+   decryption failure costs only WireGuard and the other secrets: links, VLANs,
+   WAN and `rescue0` still come up. Preserve
    the current gateway's `/etc/ssh/ssh_host_ed25519_key` on the new installation
    (root-owned, mode `0600`), since its public key is the gateway recipient in
    `.sops.yaml`. Alternatively, obtain the new host's public key, convert it with
    `ssh-to-age`, update the gateway recipient and run
    `sops updatekeys secrets/gateway.yaml` and
-   `sops updatekeys secrets/gateway-ddns.yaml` using the existing gaming identity before cutover.
+   `sops updatekeys secrets/gateway-ddns.yaml` and
+   `sops updatekeys secrets/gateway-cloudflare.yaml` using the existing gaming identity before cutover.
+   `install-gateway` refuses to install unless the key is present, root-owned,
+   mode `0600` and matches the recipient; for nixos-anywhere, check the staged
+   key with `ssh-keygen -y -f etc/ssh/ssh_host_ed25519_key | ssh-to-age`.
    Never commit the SSH private key. Verify WireGuard's public key still matches
    the existing clients. Edit the encrypted secret with `sops secrets/gateway.yaml`.
 3. Copy `/config/containers/matchbox` to `/var/lib/gateway/matchbox`.

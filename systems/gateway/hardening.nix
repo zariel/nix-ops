@@ -202,6 +202,20 @@ in
         MemoryMax = "512M";
       };
     };
+    ddclient = lib.mkIf config.services.ddclient.enable {
+      serviceConfig = sandbox // {
+        # The root pre-start step installs the config for the dynamic user.
+        CapabilityBoundingSet = [
+          "CAP_CHOWN"
+          "CAP_DAC_OVERRIDE"
+          "CAP_FOWNER"
+        ];
+        RestrictAddressFamilies = ip ++ [ "AF_NETLINK" ];
+        SocketBindDeny = "any";
+        MemoryHigh = "64M";
+        MemoryMax = "128M";
+      };
+    };
     systemd-networkd = lib.mkIf config.systemd.network.enable {
       serviceConfig = {
         # Gateway links need no BPF loading or network-namespace administration.

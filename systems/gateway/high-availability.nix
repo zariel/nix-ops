@@ -73,5 +73,7 @@ in
   systemd.services.keepalived = {
     requires = ready;
     after = ready;
+    # A restart drops both VIPs to the WAN-less backup for the preempt delay.
+    reloadIfChanged = true;
   };
 }

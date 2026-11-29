@@ -204,8 +204,13 @@ pkgs.testers.runNixOSTest {
     def answered(zone, address):
         output = router.succeed(f"seq 100 | xargs -P 100 -I{{}} ip netns exec {zone} sh -c 'ping -c 1 -W 2 {address} >/dev/null && echo answered' || true")
         return output.split().count("answered")
+    # The limit admits a burst of 20 and 10 per second; bound by the time the
+    # probes actually took, so a loaded builder cannot fail a correct limit.
+    import time
+    started = time.monotonic()
     limited = answered("roon", "10.1.4.1")
-    assert 15 <= limited <= 70, limited
+    elapsed = time.monotonic() - started
+    assert 15 <= limited <= 25 + 10 * elapsed and limited < 100, (limited, elapsed)
     assert answered("trusted", "10.1.3.14") == 100
 
     router.succeed("ip netns exec transit ip addr add 10.45.0.24/32 dev lo; ip route add 10.45.0.24/32 via 10.254.0.1")
@@ -346,8 +351,10 @@ pkgs.testers.runNixOSTest {
         router.succeed(f"ip netns exec {zone} python /etc/gateway-dhcp.py {zone}")
     router.succeed("systemctl reload kea-dhcp4-server")
     router.succeed("systemctl restart kea-dhcp4-server")
+    # A ROON host answering ping holds .239 without a lease Kea knows about.
+    router.succeed("ip netns exec roon ip addr add 10.1.4.239/24 dev peer")
     for zone in ("servers", "trusted", "guest", "iot", "roon", "lan"):
-        router.succeed(f"ip netns exec {zone} python /etc/gateway-dhcp.py {zone}")
+        router.succeed(f"ip netns exec {zone} env OCCUPIED=10.1.4.239 python /etc/gateway-dhcp.py {zone}")
 
     # TFTP data connections traverse the conntrack helper rather than opening
     # an ephemeral UDP range. Serve the boot asset from its native service.

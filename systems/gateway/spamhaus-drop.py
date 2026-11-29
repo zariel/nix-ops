@@ -11,6 +11,21 @@ import tempfile
 import time
 import urllib.request
 
+# A corrupt or hostile feed must not cut the gateway off: it may not block the
+# upstream resolvers or internal ranges, cover a large share of the address
+# space, or grow beyond a size the real lists never approach.
+PROTECTED = [
+    ipaddress.ip_network(n)
+    for n in (
+        "1.1.1.1/32", "1.0.0.1/32", "2606:4700:4700::1111/128",
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+        "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4",
+        "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
+    )
+]
+SHORTEST_PREFIX = {4: 8, 6: 16}
+MAX_ENTRIES = 10000
+
 
 def networks(feed, version):
     records = [json.loads(line) for line in feed.splitlines() if line.strip()]
@@ -21,11 +36,16 @@ def networks(feed, version):
     if not records or metadata["records"] != len(records):
         raise ValueError(f"IPv{version} feed is empty or incomplete")
 
+    if len(records) > MAX_ENTRIES:
+        raise ValueError(f"IPv{version} feed has {len(records)} entries, over {MAX_ENTRIES}")
+
     result = []
     for record in records:
         network = ipaddress.ip_network(record["cidr"])
-        if network.version != version or network.prefixlen == 0:
+        if network.version != version or network.prefixlen < SHORTEST_PREFIX[version]:
             raise ValueError(f"Invalid IPv{version} DROP network: {network}")
+        if any(network.overlaps(p) for p in PROTECTED if p.version == version):
+            raise ValueError(f"IPv{version} DROP network covers a protected range: {network}")
         result.append(str(network))
     return result
 
