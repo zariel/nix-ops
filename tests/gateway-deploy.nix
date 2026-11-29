@@ -5,6 +5,17 @@
 { pkgs, sopsModule }:
 let
   system = import ./gateway-system.nix { inherit pkgs sopsModule; };
+  # The same files under a new store path, so a unit that names it changes without any change in behaviour.
+  # The NixOS modules read the version and the main program from the package, so the wrapper
+  # carries its meta over. outputsToInstall would make symlinkJoin look for outputs it does not have.
+  bumped =
+    name: package:
+    pkgs.symlinkJoin {
+      name = "${name}-bumped";
+      paths = [ package ];
+      inherit (package) version;
+      meta = builtins.removeAttrs package.meta [ "outputsToInstall" ];
+    };
 in
 pkgs.testers.runNixOSTest {
   name = "gateway-deploy";
@@ -41,6 +52,34 @@ pkgs.testers.runNixOSTest {
           };
           services.keepalived.extraConfig = lib.mkAfter "# next generation\n";
           services.openssh.settings.ClientAliveInterval = 30;
+          # An accepting base chain with a counter: the table changes, the passed traffic does not.
+          networking.nftables.tables.gateway.content = lib.mkAfter ''
+            chain deploy_counted {
+              type filter hook input priority 10; policy accept;
+              tcp dport 65000 counter accept
+            }
+          '';
+          # The list option merges with the production addresses on bond0.40.
+          systemd.network.networks."40-vlan40".address = [ "10.1.3.200/32" ];
+          # A second VIP on TRUSTED: keepalived adds it on the switch and removes it on rollback.
+          services.keepalived.vrrpInstances.TRUSTED.virtualIps = [
+            {
+              addr = "10.1.2.254/32";
+              dev = "bond0.20";
+            }
+          ];
+          # FRR originates the probe route; the replacement keeps the production text
+          # and adds one network statement to the IPv4 unicast block.
+          services.frr.config = lib.mkForce (
+            builtins.replaceStrings
+              [ "  network 10.5.0.0/26\n" ]
+              [ "  network 10.5.0.0/26\n  network 192.0.2.1/32\n" ]
+              (builtins.readFile ../systems/gateway/frr.conf)
+          );
+          # A global parameter the production config leaves unset: a config-only change that Kea reloads.
+          services.kea.dhcp4.settings.calculate-tee-times = true;
+          # A .network change on wan0 must keep the lease; this settles whether networkd keeps it.
+          systemd.network.networks."30-wan".networkConfig.LLMNR = false;
         };
         # The rule passes nft's parser but the kernel refuses it: a set cannot take
         # more elements than its size. Only the pre-switch check can catch it, so the
@@ -55,6 +94,25 @@ pkgs.testers.runNixOSTest {
             }
           '';
         };
+        # The package bump: each daemon runs from a new store path with the same contents, and
+        # systemd-networkd and link-configured@ gain an environment variable, so they change too.
+        # FRR has no package option, and nixpkgs.overlays is read-only in these tests, so its
+        # unit names the bumped copy of the same frrinit.sh directly.
+        specialisation.bumped.configuration =
+          let
+            frr = bumped "frr" pkgs.frr;
+          in
+          {
+            services.keepalived.package = bumped "keepalived" pkgs.keepalived;
+            services.chrony.package = bumped "chrony" pkgs.chrony;
+            services.kea.package = bumped "kea" pkgs.kea;
+            systemd.services.frr.serviceConfig = {
+              ExecStart = lib.mkForce "${frr}/libexec/frr/frrinit.sh start";
+              ExecReload = lib.mkForce "${frr}/libexec/frr/frrinit.sh reload";
+            };
+            systemd.services.systemd-networkd.environment.BUMPED = "1";
+            systemd.services."link-configured@".environment.BUMPED = "1";
+          };
       };
     lan =
       { lib, ... }:

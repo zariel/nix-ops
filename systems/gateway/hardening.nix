@@ -80,6 +80,9 @@ in
         # watchfrr supervises daemons that drop to the separate frr identity.
         ProtectProc = "default";
         ReadWritePaths = [ "/run/frr" ];
+        # frr-reload.py logs here; without it every reload fails and the new
+        # configuration is never applied.
+        LogsDirectory = "frr";
         # The root supervisor and daemons running as frr share persistent PIM state.
         Group = "frr";
         StateDirectory = "frr";
