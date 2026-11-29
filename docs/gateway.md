@@ -39,7 +39,7 @@ network; they must not run with the same node addresses.
   serve persistent secondary copies through the DNS VIP.
   Reservations are ordinary Nix entries
   in `systems/gateway/reservations.nix`, grouped by subnet: `name = [ "MAC" "IP" ];`.
-  All 55 live reservations are included, including MACs used in different VLANs.
+  All 53 live reservations are included, including MACs used in different VLANs.
 - Chrony, node-exporter, FRR, Matchbox 0.11.0 and the discovery reflector run
   as native systemd services. There are no application containers on this
   gateway. UniFi OS Server runs separately on pve2 VM 203 at `10.1.0.23`.
@@ -504,7 +504,8 @@ an outage for its initial OS replacement and eventual kernel maintenance.
 - The pinned kernel is 6.18.63, newer than the 6.18.56 fix for
   [CVE-2026-98432](https://kernel.googlesource.com/pub/scm/linux/security/vulns/+/refs/heads/master/cve/published/2026/CVE-2026-98432.mbox).
   VyOS's temporary IPv4-options mitigation is therefore unnecessary here.
-- Driver defaults replace the old offload/ring-buffer/sysctl performance tuning.
+- Driver defaults replace the old offload/ring-buffer/sysctl performance tuning;
+  flow control stays disabled on the bond members and WAN port, as on VyOS.
   CAKE retains 950 Mbit/s upload, 900 Mbit/s download, 20 ms RTT and NAT-aware
   per-host fairness. Validate throughput and latency on the actual hardware.
 - TFTP listens through atftpd, with access constrained by the firewall.
@@ -607,8 +608,8 @@ with the existing administrator SSH identity and passwordless sudo.
 
 The official UniFi OS Server **5.1.42** bundle supplies Network **10.5.67** and
 runs through the vendor's `uosserver.service`. Provisioning left it ready for
-owner setup and a controller backup import. Verify device migration to this
-server before retiring the legacy VyOS controller at `10.5.0.10`.
+owner setup and a controller backup import. Devices have migrated to this
+server; the legacy VyOS controller is retired and `10.5.0.10` now serves NTP.
 
 Bootstrap configuration is archived in `/var/lib/unifi-provision/bootstrap`.
 Cloud-init is disabled after provisioning and its host-side snippet dependency

@@ -100,7 +100,22 @@ in
       name: mac:
       lib.nameValuePair "10-${name}" {
         matchConfig.PermanentMACAddress = mac;
-        linkConfig.Name = name;
+        linkConfig = {
+          Name = name;
+        }
+        # VyOS disables flow control on the bond members and the WAN port.
+        //
+          lib.optionalAttrs
+            (lib.elem name [
+              "lan0"
+              "lan1"
+              "wan0"
+            ])
+            {
+              RxFlowControl = false;
+              TxFlowControl = false;
+              AutoNegotiationFlowControl = false;
+            };
       }
     ) macs;
     netdevs = {
