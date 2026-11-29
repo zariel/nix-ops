@@ -1,4 +1,9 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   addresses = (import ../../roles/gateway-services/settings.nix).addresses;
   # mDNS reflection is granted per service between VLAN pairs. Each grant
@@ -156,6 +161,9 @@ in
   # The same password unlocks the initrd's emergency shell, so a boot that fails
   # before the root filesystem mounts can still be repaired at the console.
   boot.initrd.systemd.emergencyAccess = config.users.users.root.hashedPassword;
+  # Accounts are exactly what the configuration declares, so a changed password
+  # or key applies on deploy instead of only to new accounts.
+  users.mutableUsers = false;
   services.chrony = {
     enable = true;
     servers = [
@@ -189,6 +197,63 @@ in
         protocol="tcp" TCP_Framing="octet-counted" template="RSYSLOG_SyslogProtocol23Format"
         action.resumeRetryCount="-1" queue.type="LinkedList" queue.size="10000")
     '';
+  };
+  # netconsole sends kernel messages at console level (errors and worse, which
+  # includes panics and oopses) straight from the driver, so they leave the box
+  # even when userspace, rsyslog or nftables cannot; netpoll bypasses netfilter.
+  # Vector receives them on its own port. The target needs the core's MAC,
+  # which this unit resolves, and re-arms netconsole whenever it changes.
+  boot.kernelModules = [ "netconsole" ];
+  systemd.services.gateway-netconsole = {
+    description = "Send kernel messages to Vector by netconsole";
+    wantedBy = [ "sys-subsystem-net-devices-bond0.3001.device" ];
+    bindsTo = [ "sys-subsystem-net-devices-bond0.3001.device" ];
+    requires = [ "sys-kernel-config.mount" ];
+    after = [
+      "sys-subsystem-net-devices-bond0.3001.device"
+      "sys-kernel-config.mount"
+    ];
+    path = [
+      pkgs.iproute2
+      pkgs.iputils
+      pkgs.jq
+    ];
+    script = ''
+      target=/sys/kernel/config/netconsole/vector
+      armed=
+      while :; do
+        mac=$(ip -j neigh show 10.254.0.1 dev bond0.3001 | jq -r 'map(select(.lladdr)) | .[0].lladdr // empty')
+        if [ -z "$mac" ]; then
+          ping -c 1 -W 1 -I bond0.3001 10.254.0.1 >/dev/null 2>&1 || true
+          sleep 5
+          continue
+        fi
+        if [ "$mac" != "$armed" ]; then
+          if [ -d "$target" ]; then echo 0 > "$target/enabled"; else mkdir "$target"; fi
+          echo bond0.3001 > "$target/dev_name"
+          echo 10.254.0.0 > "$target/local_ip"
+          echo 10.45.0.2 > "$target/remote_ip"
+          echo 6667 > "$target/remote_port"
+          echo "$mac" > "$target/remote_mac"
+          echo 1 > "$target/enabled"
+          armed=$mac
+          echo "netconsole armed towards 10.45.0.2:6667 via $mac"
+        fi
+        sleep 60
+      done
+    '';
+    postStop = ''
+      target=/sys/kernel/config/netconsole/vector
+      if [ -d "$target" ]; then
+        echo 0 > "$target/enabled" || true
+        rmdir "$target"
+      fi
+    '';
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = {
+      Restart = "always";
+      RestartSec = "5s";
+    };
   };
   # netflector captures and re-emits mDNS and Roon discovery through packet
   # sockets, which bypass nftables; it binds no IP port. Routed unicast replies

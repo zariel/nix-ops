@@ -16,7 +16,7 @@ units = [
     "systemd-networkd", "systemd-resolved", "frr", "keepalived", "bind",
     "kea-dhcp4-server", "kea-dhcp-ddns-server", "atftpd", "discovery-reflector",
     "chronyd", "syslog", "prometheus-node-exporter", "sshd", "gateway-cake",
-    "spamhaus-drop", "matchbox",
+    "spamhaus-drop", "matchbox", "gateway-netconsole",
 ]
 for unit in units:
     gateway.wait_for_unit(unit + ".service")
@@ -92,6 +92,11 @@ for unit in ("atftpd", "syslog", "discovery-reflector"):
 pid = gateway.succeed("systemctl show matchbox -p MainPID --value").strip()
 gateway.fail(f"nsenter -t {pid} -m -- touch /var/lib/matchbox/forbidden")
 
+# Console-level kernel messages leave by netconsole, which bypasses userspace.
+gateway.wait_until_succeeds("journalctl -u gateway-netconsole | grep 'netconsole armed'", timeout=60)
+gateway.succeed("echo '<2>gateway-netconsole-probe' > /dev/kmsg")
+lan.wait_until_succeeds("grep gateway-netconsole-probe /run/log-collector/netconsole", timeout=30)
+
 # The forwarding daemon must still deliver real kernel warnings as a non-root user.
 kernel_warning("gateway-hardening-log")
 lan.wait_until_succeeds("grep gateway-hardening-log /run/log-collector/messages", timeout=60)
@@ -129,6 +134,21 @@ limit = gateway.succeed(f"cat /sys/fs/cgroup{control_group}/memory.max").strip()
 assert limit != "max" and int(limit) <= 256 * 1024 * 1024
 quota, period = gateway.succeed(f"cat /sys/fs/cgroup{control_group}/cpu.max").split()
 assert quota != "max" and int(quota) <= int(period)
+# The routing, VRRP, DHCP and SSH daemons run in critical.slice, outside the
+# slices systemd-oomd manages, and the kernel OOM killer takes them last.
+# sshd's listener lowers its own score to -1000 and restores -900 for sessions.
+for unit, score in (
+    ("systemd-networkd", "-900"), ("keepalived", "-900"), ("frr", "-900"),
+    ("kea-dhcp4-server", "-900"), ("sshd", "-1000"),
+):
+    group = gateway.succeed(f"systemctl show {unit} -p ControlGroup --value").strip()
+    assert group.startswith("/critical.slice/"), (unit, group)
+    pid = gateway.succeed(f"systemctl show {unit} -p MainPID --value").strip()
+    actual = gateway.succeed(f"cat /proc/{pid}/oom_score_adj").strip()
+    assert actual == score, (unit, actual)
+gateway.succeed("oomctl | grep -F /system.slice")
+gateway.fail("oomctl | grep -F /critical.slice")
+
 print(gateway.succeed("systemctl --failed --no-pager"))
 for unit in units:
     gateway.succeed(f"systemctl is-active {unit}.service")

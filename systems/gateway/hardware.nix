@@ -1,5 +1,6 @@
 { lib, ... }:
 {
+  imports = [ ./disk-config.nix ];
   nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
   boot.initrd.availableKernelModules = [
     "ahci"
@@ -26,6 +27,24 @@
     RuntimeWatchdogSec = "30s";
     RebootWatchdogSec = "10min";
   };
+  # A panic or oops reboots after 10 s rather than leaving a hung or
+  # half-working kernel routing traffic; netconsole and pstore keep its log.
+  boot.kernel.sysctl = {
+    "kernel.panic" = 10;
+    "kernel.panic_on_oops" = 1;
+  };
+  # A generation that fails to reach boot-complete.target within three boots
+  # falls back to the previous one. A boot counts only once the firewall loads.
+  boot.loader.systemd-boot.bootCounting.enable = true;
+  systemd.targets.boot-complete = {
+    requires = [ "nftables.service" ];
+    after = [ "nftables.service" ];
+  };
+  # The menu's editor would let the console boot init=/bin/sh without the root
+  # password; choosing an older generation needs no editor.
+  boot.loader.systemd-boot.editor = false;
+  # The single SSD's SMART warnings reach the journal and so the log collector.
+  services.smartd.enable = true;
   boot.kernelModules = [
     "bonding"
     "8021q"
@@ -49,15 +68,4 @@
     readonly TMOUT
     export TMOUT
   '';
-  # Installation contract: create these labels on the NEW NixOS disk.
-  # These deliberately do not point at VyOS's persistence partition.
-  fileSystems."/" = {
-    device = "/dev/disk/by-label/nixos";
-    fsType = "ext4";
-  };
-  fileSystems."/boot" = {
-    device = "/dev/disk/by-label/ESP";
-    fsType = "vfat";
-    options = [ "umask=0077" ];
-  };
 }

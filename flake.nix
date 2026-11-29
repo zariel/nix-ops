@@ -168,7 +168,10 @@
 
       nixosConfigurations = {
         trusted-backup = mkSystem { name = "trusted-backup"; };
-        gateway = mkSystem { name = "gateway"; };
+        gateway = mkSystem {
+          name = "gateway";
+          extraModules = [ disko.nixosModules.disko ];
+        };
         gateway-installer = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
           specialArgs.gatewaySystem = self.nixosConfigurations.gateway.config.system.build.toplevel;

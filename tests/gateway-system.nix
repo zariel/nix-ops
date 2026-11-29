@@ -16,6 +16,16 @@ let
                 with open("/run/log-collector/messages", "ab") as output:
                     output.write(data)
   '';
+  # Stands in for Vector's gateway netconsole source.
+  netconsoleCollector = pkgs.writeText "gateway-netconsole-collector.py" ''
+    import socket
+    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    server.bind(("10.45.0.2", 6667))
+    while True:
+        data, _ = server.recvfrom(65536)
+        with open("/run/log-collector/netconsole", "ab") as output:
+            output.write(data)
+  '';
   # Stands in for api.cloudflare.com so the test observes ddclient's requests.
   cloudflareTls = pkgs.runCommand "fake-cloudflare-tls" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     mkdir $out
@@ -166,6 +176,18 @@ in
           ExecStart = "${pkgs.python3}/bin/python3 ${collector}";
           RuntimeDirectory = "log-collector";
         };
+      };
+      systemd.services.netconsole-collector = {
+        wantedBy = [ "multi-user.target" ];
+        after = [
+          "systemd-networkd-wait-online@lo.service"
+          "log-collector.service"
+        ];
+        requires = [
+          "systemd-networkd-wait-online@lo.service"
+          "log-collector.service"
+        ];
+        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${netconsoleCollector}";
       };
       environment.systemPackages = [
         pkgs.curl
