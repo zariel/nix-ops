@@ -6,7 +6,8 @@ gateway.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep -F 10.1.2.1/24"
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
 
 lan.succeed("ip netns add trusted; ip link add peer link eth1 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1")
-options = "-F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=5"
+# -n: see gateway-hardening.py; without it ssh can swallow the driver's next command.
+options = "-n -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=5"
 trusted = f"ip netns exec trusted timeout 30 ssh {options} chris@10.1.2.5 "
 oob = f"timeout 30 ssh {options} chris@10.1.254.50 "
 

@@ -48,7 +48,8 @@ gateway.succeed("systemctl stop nftables.service")
 gateway.succeed("sysctl -n net.ipv4.ip_forward | grep -x 0; sysctl -n net.ipv6.conf.all.forwarding | grep -x 0")
 gateway.succeed("ip link show wan0 | grep -v 'state UP'")
 gateway.succeed("systemctl start nftables.service")
-gateway.succeed("sysctl -n net.ipv4.ip_forward | grep -x 1")
+# Starting nftables queues gateway-routing, which enables forwarding afterwards.
+gateway.wait_until_succeeds("sysctl -n net.ipv4.ip_forward | grep -x 1")
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
 
 # The sandboxed ddclient publishes wan0's address with the sops token, which
@@ -96,7 +97,10 @@ kernel_warning("gateway-hardening-log")
 lan.wait_until_succeeds("grep gateway-hardening-log /run/log-collector/messages", timeout=60)
 
 # Preserve administrative privilege transitions and sandboxed Nix builds.
-ssh = "ip netns exec trusted ssh -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR chris@10.1.2.5 "
+# The driver's shell gives commands its own command stream, /dev/hvc0, as
+# stdin. Without -n, ssh keeps reading it after closing stdout and can swallow
+# the driver's next line, the exit-status query, which hangs the step.
+ssh = "ip netns exec trusted ssh -n -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR chris@10.1.2.5 "
 lan.succeed(ssh + "'sudo -n id -u | grep -x 0'")
 # Logins are recorded off the box.
 lan.wait_until_succeeds("grep 'Accepted publickey for chris' /run/log-collector/messages", timeout=60)
