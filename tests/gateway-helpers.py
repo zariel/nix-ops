@@ -1,6 +1,7 @@
+import re
 from shlex import quote
 from time import monotonic
-from typing import Any, Callable
+from typing import Any, Callable, Collection
 
 from test_driver.machine import QemuMachine
 
@@ -15,7 +16,7 @@ ssh_options = "-n -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no 
 def add_trusted_client(lan: QemuMachine) -> None:
     # Guarantees a Trusted client at 10.1.2.10 with its default route via the gateway VIP, in its own namespace.
     lan.succeed(
-        "ip netns add trusted; ip link add peer link eth1 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1"
+        "ip netns add trusted; ip link add peer link bond0 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1"
     )
 
 
@@ -81,6 +82,69 @@ def wait_gateway_ready(gw: QemuMachine, timeout: int = 300) -> None:
     # Tests that deliberately keep the firewall failing wait for sshd only.
     gw.wait_for_unit("sshd.service")
     gw.wait_until_succeeds("systemctl is-active gateway-boot-ready.service", timeout=timeout)
+
+
+def assert_fixture_ready(gateway: QemuMachine, lan: QemuMachine, timeout: int = 60) -> None:
+    # Guarantees the gateway:lan0 to lan:eth1 LACP bond is as production's: both ports at 10G full duplex and named
+    # by their 10-* link files, a LACP partner, both ports collecting and distributing, and frames crossing the bond.
+    # On failure it raises with the bonding, link and udev state of both nodes, which a test cannot otherwise show.
+    def probe(device: str) -> str:
+        return (
+            f"echo speed $(cat /sys/class/net/{device}/speed 2>/dev/null); "
+            f"echo duplex $(cat /sys/class/net/{device}/duplex 2>/dev/null); "
+            f"udevadm info -q property /sys/class/net/{device}; "
+            f"ip -d link show dev {device}; "
+            "cat /proc/net/bonding/bond0"
+        )
+
+    def ready(output: str, link_file: str) -> bool:
+        # The sync, collecting and distributing bits of the LACP port state; a port carries traffic only with all three.
+        carrying = 0x08 | 0x10 | 0x20
+        states = [int(value) for value in re.findall(r"ad_(?:actor|partner)_oper_port_state (\d+)", output)]
+        lines = output.splitlines()
+        return (
+            "speed 10000" in lines
+            and "duplex full" in lines
+            and f"ID_NET_LINK_FILE={link_file}" in output
+            and re.search(r"^\s*Partner Mac Address: (?!00:00:00:00:00:00$)", output, re.MULTILINE) is not None
+            and len(states) == 2
+            and all(value & carrying == carrying for value in states)
+        )
+
+    # The gateway's port is named by its production link file; the partner's is nixpkgs' wake-on-LAN link, which carries no speed, so the speed comes from the QEMU NIC.
+    nodes = ((gateway, "lan0", "/etc/systemd/network/10-lan0.link"), (lan, "eth1", "/etc/systemd/network/40-eth1.link"))
+    rejections = "journalctl -b -u systemd-udevd -u systemd-networkd --no-pager | grep -E 'Unknown key|Unknown section|ignoring file'"
+    try:
+        for machine, device, link_file in nodes:
+            wait_output(machine, probe(device), lambda output, link_file=link_file: ready(output, link_file), timeout)
+        lan.wait_until_succeeds("ping -c1 -W2 -I core 10.254.0.0", timeout=timeout)
+        for machine, _, _ in nodes:
+            rejected = machine.execute(rejections)[1]
+            assert not rejected, f"systemd rejected a unit file this boot:\n{rejected}"
+    except Exception as error:
+        report = "".join(
+            f"--- {device} ---\n{machine.execute(probe(device))[1]}"
+            f"--- rejections ---\n{machine.execute(rejections)[1]}"
+            f"--- kernel bond0 ---\n{machine.execute('journalctl -k | grep bond0 | tail')[1]}"
+            for machine, device, _ in nodes
+        )
+        raise AssertionError(f"LACP fixture not ready: {error}\n{report}") from error
+
+
+def override_unit(m: QemuMachine, unit: str, body: str, expect: dict[str, str]) -> None:
+    # Guarantees a runtime drop-in with body is loaded for unit and each property in expect shows its value, so a
+    # test that depends on the override fails here if systemd did not apply it.
+    path = f"/run/systemd/system.control/{unit}.d/zz-override.conf"
+    # printf expands the escaped newlines, which keeps the command on one line for the driver's shell.
+    escaped = quote(body.replace("\n", "\\n"))
+    m.succeed(f"mkdir -p /run/systemd/system.control/{unit}.d && printf %b {escaped} > {path} && systemctl daemon-reload")
+    drop_in_paths = m.succeed(f"systemctl show -p DropInPaths --value {unit}")
+    actual = {prop: m.succeed(f"systemctl show -p {prop} --value {unit}").strip() for prop in expect}
+    if path not in drop_in_paths or actual != expect:
+        cat = m.execute(f"systemctl cat {unit}")[1]
+        raise AssertionError(
+            f"{unit} did not take {path}: DropInPaths={drop_in_paths.strip()!r}, properties={actual}, expected {expect}\n{cat}"
+        )
 
 
 def unit_state(m: QemuMachine, unit: str) -> str:
@@ -151,14 +215,34 @@ def set_link(m: QemuMachine, netdev_id: str, up: bool) -> None:
     qmp(m, "set_link", name=netdev_id, up=up)
 
 
-def assert_no_hot_restarts(m: QemuMachine) -> None:
-    # Guarantees no unit hit its start limit and none restarted in a tight loop. Another unit may legitimately
-    # ask for a unit that is waiting out its restart delay, so a few immediate restarts are allowed; a loop is hundreds.
+def trusted_probe_via_gateway_node(lan: QemuMachine, port: int = 443, target: str = "198.18.0.1") -> bool:
+    # Reports whether Trusted reaches target:port with its default route on the gateway node, not the VIP, so the
+    # probe cannot pass through the backup. The route goes back to the VIP even when the probe raises.
+    lan.succeed("ip -n trusted route replace default via 10.1.2.5")
+    try:
+        status, _ = lan.execute(f"ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/{target}/{port}'")
+    finally:
+        lan.succeed("ip -n trusted route replace default via 10.1.2.1")
+    return status == 0
+
+
+def assert_no_hot_restarts(m: QemuMachine, allowed: Collection[str] = ()) -> None:
+    # Guarantees no unit hit its start limit and no unit outside allowed was restarted on a client's request.
+    # Counts restarts requested by another unit, logged as "Scheduled restart job immediately on client request". A unit
+    # waiting out its restart delay is restarted at once when another unit requests it, so each name in allowed needs its
+    # reason at the call site. A self-driven restart loop logs "Scheduled restart job, restart counter is at N" instead,
+    # and the start limit catches it (units with StartLimitIntervalSec=0 have none).
     lines = m.succeed("journalctl -b --no-pager").splitlines()
     limited = [line for line in lines if "Failed with result 'start-limit-hit'" in line]
     immediate = [line for line in lines if "Scheduled restart job immediately on client request" in line]
+    # The unit is the last word before the message: "systemd[1]: <unit>: Scheduled restart job ...".
+    unexpected = [
+        line
+        for line in immediate
+        if line.split(": Scheduled restart job immediately on client request")[0].split()[-1] not in allowed
+    ]
     assert not limited, "\n".join(limited[:10])
-    assert len(immediate) <= 20, f"{len(immediate)} immediate restarts, for example:\n" + "\n".join(immediate[:10])
+    assert not unexpected, f"{len(unexpected)} immediate restarts of units not in {sorted(allowed)}, for example:\n" + "\n".join(unexpected[:10])
 
 
 def assert_no_keepalived_script_errors(m: QemuMachine) -> None:

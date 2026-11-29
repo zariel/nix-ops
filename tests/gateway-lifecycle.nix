@@ -20,7 +20,7 @@ pkgs.testers.runNixOSTest {
         virtualisation.vlans = lib.mkForce [ 1 ];
         # The hot-plugged NIC is matched by its fixed MAC, since its kernel name is not known in advance.
         systemd.network.links."10-wan0".matchConfig = lib.mkOverride 40 {
-          MACAddress = "52:54:00:12:ff:01";
+          PermanentMACAddress = "52:54:00:12:ff:01";
         };
         # The q35 root bus cannot hot-plug, so the VM carries an empty root port for the WAN NIC.
         virtualisation.qemu.options = [ "-device pcie-root-port,id=hotplug0,chassis=9,slot=9" ];

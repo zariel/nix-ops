@@ -27,19 +27,24 @@ def within(seconds, predicate, start, label="condition"):
 
 # The guard stands in for the policy and nothing reaches the gateway's WAN address or the LAN through it.
 def assert_guarded(wan_address):
+    # A failed connect proves nothing without a path to 10.1.2.5, so reachability is checked before the negative probes.
+    administrable(lan)
+
     table = gateway.succeed("nft list table inet gateway")
     assert "fail-closed guard: policy not loaded" in table, table
     assert "policy_loaded" not in table, table
     for port in (22, 80, 443, 50413):
         isp.fail(f"timeout 3 bash -c 'echo > /dev/tcp/{wan_address}/{port}'")
     lan.fail("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'")
-    administrable(lan)
+    # The VIP is on the backup, which does not forward, so this probe goes to the gateway node to test the guard itself.
+    assert not trusted_probe_via_gateway_node(lan)
 
 
 start_all()
 
 # The primary is MASTER on both VLANs and holds both VIPs before any fault is injected.
 wait_gateway_ready(gateway)
+assert_fixture_ready(gateway, lan)
 wait_vips(gateway)
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
 
@@ -54,6 +59,8 @@ wan_address = gateway.succeed("ip -4 -o addr show dev wan0 | awk '{print $4}' | 
 # Baseline: Trusted reaches the ISP, the policy is loaded, and lan routes Trusted through the gateway.
 lan.wait_until_succeeds("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'")
 gateway.succeed("nft list counter inet gateway policy_loaded")
+# Positive control for the gateway-node probe used by assert_guarded: it succeeds while the gateway forwards.
+assert trusted_probe_via_gateway_node(lan)
 wait_output(
     lan,
     "vtysh -c 'show ip route 10.1.2.0/24'",
@@ -62,7 +69,7 @@ wait_output(
 )
 
 # T5: the firewall fails at runtime. A failing ExecStartPre makes every nftables start fail.
-gateway.succeed("mkdir -p /run/systemd/system.control/nftables.service.d && printf '[Service]\\nExecStartPre=/run/current-system/sw/bin/false\\n' > /run/systemd/system.control/nftables.service.d/50-fail.conf && systemctl daemon-reload")
+override_unit(gateway, "nftables.service", "[Service]\nExecStartPre=/run/current-system/sw/bin/false\n", {})
 start = time.monotonic()
 gateway.fail("systemctl restart nftables.service")
 
@@ -164,7 +171,7 @@ assert_baseline()
 
 # T9: a check script that cannot run (capability). Without CAP_SETGID keepalived cannot set the script's group, so it logs "Unable to set uid:gid ... - disabling"
 # and stops tracking the script. Like T8 this is rejected at deploy time by the reclaim unit and at boot by gateway-boot-ready, not by moving the VIPs.
-gateway.succeed("mkdir -p /run/systemd/system.control/keepalived.service.d && printf '[Service]\\nCapabilityBoundingSet=\\nCapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE\\n' > /run/systemd/system.control/keepalived.service.d/50-nosetgid.conf && systemctl daemon-reload")
+override_unit(gateway, "keepalived.service", "[Service]\nCapabilityBoundingSet=\nCapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE\n", {})
 gateway.succeed("systemctl restart keepalived.service")
 gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep -F 'Unable to set uid:gid'", timeout=30)
 gateway.fail("systemctl restart gateway-vrrp-reclaim.service")
@@ -246,6 +253,7 @@ lan.succeed("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1
 gateway.shutdown()
 gateway.start()
 wait_gateway_ready(gateway)
+assert_fixture_ready(gateway, lan)
 lan.wait_until_succeeds(trusted + "'sudo -n id -u | grep -x 0'", timeout=180)
 lan.wait_until_succeeds(oob + "'sudo -n id -u | grep -x 0'", timeout=180)
 wait_vips(gateway, timeout=180)

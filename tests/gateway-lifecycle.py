@@ -1,5 +1,4 @@
 import os
-import re
 
 
 def active(unit):
@@ -12,6 +11,7 @@ lan.start()
 gateway.start()
 isp.wait_for_unit("multi-user.target")
 wait_gateway_ready(gateway)
+assert_fixture_ready(gateway, lan)
 wait_vips(gateway)
 
 add_trusted_client(lan)
@@ -75,29 +75,47 @@ assert invocation_ids(gateway, wan_units) == wan_before, (wan_before, invocation
 keepalived_during_outage = journal_since(gateway, "keepalived", keepalived_cursor)
 assert "STATE" not in keepalived_during_outage, keepalived_during_outage
 
-# T13: crash loops. Each unit is SIGKILLed ten times and must come back, leaving both VIPs, the WAN and NAT intact.
-# A start limit would stop systemd restarting a unit, so each unit must have none for the restarts to count as recovery.
+# T13: crash loops. Each unit is SIGKILLed twelve times, each after it is active again, and must come back, leaving both VIPs, the WAN and NAT intact.
+# The RestartSec=0 override applies to the loop only; systemd-networkd keeps its restart delay, see below.
 crash_units = (
     "keepalived.service",
     "frr.service",
     "kea-dhcp4-server.service",
-    "systemd-networkd.service",
     "sshd.service",
 )
-for unit in crash_units:
+networkd = "systemd-networkd.service"
+for unit in (*crash_units, networkd):
     interval = gateway.succeed(f"systemctl show {unit} -p StartLimitIntervalUSec --value").strip()
     assert interval == "0", f"{unit} has StartLimitIntervalUSec={interval}"
 
 for unit in crash_units:
     restarts_before = int(gateway.succeed(f"systemctl show {unit} -p NRestarts --value").strip())
-    for _ in range(10):
-        gateway.execute(f"systemctl kill -s KILL {unit}")
-        gateway.sleep(1)
-    # The restart backoff grows to 30 s, so a unit can take a while to settle.
-    gateway.wait_until_succeeds(f"systemctl is-active {unit}", timeout=240)
-    restarts_after = int(gateway.succeed(f"systemctl show {unit} -p NRestarts --value").strip())
-    # Most kills land while the unit waits out its restart delay, so only that it restarted is asserted.
-    assert restarts_after - restarts_before >= 1, (unit, restarts_before, restarts_after)
+    try:
+        override_unit(gateway, unit, "[Service]\nRestartSec=0\n", {"RestartUSec": "0"})
+        for kills in range(12):
+            gateway.wait_until_succeeds(f"systemctl is-active {unit}", timeout=30)
+            gateway.execute(f"systemctl kill -s KILL {unit}")
+            # The unit stays active until systemd reaps it, so the restart counter is what shows the kill took effect.
+            gateway.wait_until_succeeds(f"test $(systemctl show {unit} -p NRestarts --value) -gt {restarts_before + kills}", timeout=30)
+        gateway.wait_until_succeeds(f"systemctl is-active {unit}", timeout=120)
+        restarts_after = int(gateway.succeed(f"systemctl show {unit} -p NRestarts --value").strip())
+        assert restarts_after - restarts_before >= 12, (
+            f"{unit} restarted {restarts_after - restarts_before} times, NRestarts {restarts_before} -> {restarts_after}, expected at least 12"
+        )
+        gateway.fail(f"systemctl is-failed {unit}")
+    finally:
+        gateway.execute(f"rm -rf /run/systemd/system.control/{unit}.d && systemctl daemon-reload")
+
+# With RestartSec=0 networkd's restart blocks on systemd-networkd-persistent-storage.service, whose ExecStop needs networkd,
+# so networkd is killed once with its production delay.
+networkd_restarts_before = int(gateway.succeed(f"systemctl show {networkd} -p NRestarts --value").strip())
+gateway.succeed(f"systemctl kill -s KILL {networkd}")
+gateway.wait_until_succeeds(f"test $(systemctl show {networkd} -p NRestarts --value) -gt {networkd_restarts_before}", timeout=60)
+gateway.wait_until_succeeds(f"systemctl is-active {networkd}", timeout=60)
+networkd_restarts_after = int(gateway.succeed(f"systemctl show {networkd} -p NRestarts --value").strip())
+assert networkd_restarts_after - networkd_restarts_before == 1, (
+    f"{networkd} restarted {networkd_restarts_after - networkd_restarts_before} times after one SIGKILL, NRestarts {networkd_restarts_before} -> {networkd_restarts_after}"
+)
 
 gateway.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep -F 10.1.2.1/24", timeout=120)
 gateway.wait_until_succeeds("ip -4 addr show dev bond0.10 | grep -F 10.1.1.1/24", timeout=120)
@@ -156,5 +174,23 @@ gateway.succeed("ip route show default | grep 'via 198.18.0.1 dev wan0'")
 assert vip_count(gateway, "bond0.20", "10.1.2.1/24") == 1, "10.1.2.1/24 is missing or duplicated on bond0.20"
 assert vip_count(gateway, "bond0.10", "10.1.1.1/24") == 1, "10.1.1.1/24 is missing or duplicated on bond0.10"
 gateway.succeed("systemctl --failed --no-legend | wc -l | grep -x 0")
+
+# T16: VLAN device flap. discovery-reflector is bound to its VLAN devices, so losing one stops it, and networkd recreating the device must start it again as a new invocation.
+# `networkctl reload` does not recreate a deleted stacked VLAN when no file changed, so the test uses `networkctl reconfigure bond0`, which reconfigures unconditionally.
+reflector = "discovery-reflector.service"
+flap_consumers = ["keepalived.service", "kea-dhcp4-server.service", "frr.service"]
+reflector_before = invocation_ids(gateway, [reflector])[reflector]
+flap_consumer_ids = invocation_ids(gateway, flap_consumers)
+
+assert active(reflector), reflector
+gateway.succeed("ip link delete bond0.1101")
+gateway.wait_until_succeeds(f"! systemctl is-active {reflector}", timeout=30)
+
+gateway.succeed("networkctl reconfigure bond0")
+gateway.wait_until_succeeds("ip link show bond0.1101", timeout=60)
+gateway.wait_until_succeeds(f"systemctl is-active {reflector}", timeout=60)
+reflector_after = invocation_ids(gateway, [reflector])[reflector]
+assert reflector_after != reflector_before, f"{reflector} kept InvocationID {reflector_before} across the bond0.1101 flap"
+assert invocation_ids(gateway, flap_consumers) == flap_consumer_ids, (flap_consumer_ids, invocation_ids(gateway, flap_consumers))
 
 assert_no_hot_restarts(gateway)

@@ -7,6 +7,30 @@ let
     (import (pkgs.path + "/nixos/lib/qemu-common.nix") {
       inherit (pkgs) lib stdenv;
     }).qemuNicMac;
+  # The keys a .link file's [Match] section accepts; udev ignores the whole file on any other key.
+  linkMatchKeys = [
+    "MACAddress"
+    "PermanentMACAddress"
+    "OriginalName"
+    "Path"
+    "Driver"
+    "Type"
+    "Property"
+    "Host"
+    "Virtualization"
+    "KernelCommandLine"
+    "KernelVersion"
+    "Architecture"
+    "Firmware"
+    "Credential"
+    "ConditionFirmware"
+  ];
+  linkMatchAssertion = config: {
+    assertion = pkgs.lib.all (
+      link: pkgs.lib.all (key: pkgs.lib.elem key linkMatchKeys) (pkgs.lib.attrNames link.matchConfig)
+    ) (pkgs.lib.attrValues config.systemd.network.links);
+    message = "Fixture systemd.network.links may match only on keys valid in a .link [Match] section.";
+  };
   collector = pkgs.writeText "gateway-log-collector.py" ''
     import socket
     server = socket.socket()
@@ -93,6 +117,12 @@ in
       # this starts boot-complete.target as the real boot does.
       systemd.targets.boot-complete.wantedBy = [ "multi-user.target" ];
       virtualisation.memorySize = 3072;
+      # virtio-net reports no link speed or duplex, and bonding in 802.3ad mode cannot aggregate a
+      # port whose speed and duplex are unknown, so LACP would never come up. Real NICs report both.
+      virtualisation.qemu.options = [
+        "-global virtio-net-pci.speed=10000"
+        "-global virtio-net-pci.duplex=full"
+      ];
       virtualisation.vlans = [
         1
         2
@@ -100,13 +130,13 @@ in
       # Matched by the MAC the test driver gives each NIC (VLAN, then node number), as production matches its hardware.
       systemd.network.links = {
         "10-lan0".matchConfig = lib.mkForce {
-          MACAddress = qemuNicMac 1 config.virtualisation.test.nodeNumber;
+          PermanentMACAddress = qemuNicMac 1 config.virtualisation.test.nodeNumber;
         };
         "10-wan0".matchConfig = lib.mkForce {
-          MACAddress = qemuNicMac 2 config.virtualisation.test.nodeNumber;
+          PermanentMACAddress = qemuNicMac 2 config.virtualisation.test.nodeNumber;
         };
         "10-rescue0".matchConfig = lib.mkForce {
-          MACAddress = qemuNicMac 3 config.virtualisation.test.nodeNumber;
+          PermanentMACAddress = qemuNicMac 3 config.virtualisation.test.nodeNumber;
         };
       };
       # The production hardware links are the 10-* ones; nixpkgs' wake-on-LAN links for the test interfaces are not checked.
@@ -117,11 +147,8 @@ in
           );
           message = "Gateway test links must match by MAC, as production does, not by kernel name.";
         }
+        (linkMatchAssertion config)
       ];
-      systemd.network.netdevs."20-bond0".bondConfig = lib.mkForce {
-        Mode = "active-backup";
-        MIIMonitorSec = "100ms";
-      };
       sops.secrets.gateway-wireguard = {
         sopsFile = lib.mkForce ./fixtures/dhcp-dns-secret.yaml;
         key = lib.mkForce "tsig_secret";
@@ -149,23 +176,49 @@ in
       ];
       environment.etc."gateway-build.nix".source = build;
     };
-    lan = { ... }: {
+    lan = { config, ... }: {
       virtualisation.vlans = [ 1 ];
+      # The LACP partner needs the same speed and duplex as the gateway's port to aggregate it.
+      virtualisation.qemu.options = [
+        "-global virtio-net-pci.speed=10000"
+        "-global virtio-net-pci.duplex=full"
+      ];
       networking.useDHCP = false;
       networking.firewall.enable = false;
+      assertions = [ (linkMatchAssertion config) ];
       systemd.network = {
         enable = true;
         wait-online.enable = false;
-        netdevs."20-core" = {
-          netdevConfig = {
-            Name = "core";
-            Kind = "vlan";
+        netdevs = {
+          # The gateway's bond is 802.3ad, so its LACP partner must speak LACP too.
+          # Bonding this way also exercises the carrier behaviour of a real bond.
+          "20-bond0" = {
+            netdevConfig = {
+              Name = "bond0";
+              Kind = "bond";
+            };
+            bondConfig = {
+              Mode = "802.3ad";
+              TransmitHashPolicy = "layer3+4";
+              LACPTransmitRate = "fast";
+              MIIMonitorSec = "100ms";
+            };
           };
-          vlanConfig.Id = 3001;
+          "20-core" = {
+            netdevConfig = {
+              Name = "core";
+              Kind = "vlan";
+            };
+            vlanConfig.Id = 3001;
+          };
         };
         networks = {
           "10-eth1" = {
             matchConfig.Name = "eth1";
+            networkConfig.Bond = "bond0";
+          };
+          "10-bond0" = {
+            matchConfig.Name = "bond0";
             vlan = [ "core" ];
           };
           "20-core" = {
@@ -178,6 +231,8 @@ in
           };
         };
       };
+      # frr is ordered before network.target but not after systemd-networkd, so bgpd
+      # can start before bond0 and core exist; the first connect to the gateway may fail.
       services.frr = {
         bgpd.enable = true;
         config = ''

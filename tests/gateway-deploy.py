@@ -1,9 +1,9 @@
-import re
 import shlex
 import time
 
 start_all()
 wait_gateway_ready(gateway)
+assert_fixture_ready(gateway, lan)
 wait_vips(gateway)
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
 

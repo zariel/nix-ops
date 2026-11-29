@@ -16,7 +16,12 @@ def assert_degraded():
     # keepalived holds no VIP and reports FAULT while its tracked transit link is down.
     gateway.fail("ip -4 addr show dev bond0.20 | grep -F 10.1.2.1/24")
     gateway.fail("ip -4 addr show dev bond0.10 | grep -F 10.1.1.1/24")
-    gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep -F 'FAULT'")
+    gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep -F 'FAULT'", timeout=60)
+    # Kea retries its sockets while the carrier is down; the retries running out is the failure, so it must not be logged.
+    kea_gave_up = gateway.succeed(
+        "journalctl -b -u kea-dhcp4-server --no-pager | grep -c DHCP4_FATAL_OPEN_SOCKETS_FAILED || true"
+    ).strip()
+    assert kea_gave_up == "0", f"kea-dhcp4 logged DHCP4_FATAL_OPEN_SOCKETS_FAILED {kea_gave_up} time(s)"
     # Administration is not checked over an out-of-band link: this test has none.
     # The instances report through execute, so a state other than active is shown verbatim.
     states = {
@@ -28,6 +33,7 @@ def assert_degraded():
 
 
 start_all()
+assert_fixture_ready(gateway, lan)
 
 # The primary is MASTER on both VLANs, and the backup holds neither VIP.
 gateway.wait_until_succeeds("systemctl is-active keepalived.service")
@@ -40,6 +46,8 @@ backup.wait_for_unit("keepalived.service")
 wait_vrrp_standby(backup)
 
 # keepalived releases the VIPs and sends a priority-0 advert as shutdown starts, so the backup takes over without waiting out the advert timeout.
+# The unit is read while the gateway still runs; keepalived stops before nftables, so the VIPs are released before the guard goes in.
+keepalived_after = gateway.succeed("systemctl show -p After --value keepalived.service")
 start = time.monotonic()
 poweroff_nowait(gateway)
 deadline = start + 10
@@ -50,6 +58,7 @@ while True:
 elapsed = time.monotonic() - start
 assert status == 0 and elapsed < 2.0, f"backup took {elapsed:.3f} s to hold 10.1.2.1 (status {status})"
 assert backup_vips(backup), "backup does not hold both gateway VIPs after the takeover"
+assert "nftables.service" in keepalived_after.split(), keepalived_after
 gateway.wait_for_shutdown()
 
 # The link is taken down through the QEMU monitor right after start, long before the guest driver raises it.
@@ -72,6 +81,7 @@ assert_degraded()
 # Carrier returns: with no preemption delay the primary reclaims both VIPs at once, and the backup releases them.
 set_link(gateway, "vlan1", True)
 gateway.wait_until_succeeds("! ip -o link show bond0 | grep -F NO-CARRIER", timeout=60)
+assert_fixture_ready(gateway, lan)
 wait_vips(gateway, timeout=90)
 backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24", timeout=60)
 

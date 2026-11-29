@@ -12,6 +12,7 @@ def kernel_warning(marker):
 
 start_all()
 wait_gateway_ready(gateway)
+assert_fixture_ready(gateway, lan)
 units = [
     "systemd-networkd", "systemd-resolved", "frr", "keepalived", "bind",
     "kea-dhcp4-server", "kea-dhcp-ddns-server", "atftpd", "discovery-reflector",
@@ -35,7 +36,7 @@ for process, port, expected in (
 gateway.wait_until_succeeds("ip -4 addr show dev wan0 | grep '198.18.0.'")
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
 gateway.succeed("test -s /var/lib/frr/pimd.db; hostname -s | grep -x gateway")
-gateway.wait_until_succeeds("ip route get 10.45.0.2 | grep 'via 10.254.0.1'")
+gateway.wait_until_succeeds("ip route get 10.45.0.2 | grep 'via 10.254.0.1'", timeout=60)
 
 # Unsolicited WAN connections are dropped and logged off the box.
 wan_address = gateway.succeed("ip -4 -o addr show dev wan0 | awk '{print $4}' | cut -d/ -f1").strip()
