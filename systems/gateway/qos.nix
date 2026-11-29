@@ -11,10 +11,11 @@ let
   '';
 in
 {
+  # It applies when both devices exist and stops with either, so a replugged NIC
+  # gets its shaping back.
   systemd.services.gateway-cake = {
     description = "WAN CAKE upload and download shaping";
-    wantedBy = [ "multi-user.target" ];
-    requires = [
+    bindsTo = [
       "sys-subsystem-net-devices-wan0.device"
       "sys-subsystem-net-devices-ifb0.device"
     ];
@@ -22,6 +23,11 @@ in
       "sys-subsystem-net-devices-wan0.device"
       "sys-subsystem-net-devices-ifb0.device"
     ];
+    wantedBy = [
+      "sys-subsystem-net-devices-wan0.device"
+      "sys-subsystem-net-devices-ifb0.device"
+    ];
+    startLimitIntervalSec = 0;
     reloadIfChanged = true;
     serviceConfig = (import ./sandbox.nix) // {
       CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
@@ -33,6 +39,10 @@ in
       TasksMax = 32;
       Type = "oneshot";
       RemainAfterExit = true;
+      Restart = "on-failure";
+      RestartSec = "1s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
       ExecStart = apply;
       ExecReload = apply;
     };

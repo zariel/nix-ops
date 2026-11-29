@@ -6,6 +6,20 @@
 }:
 let
   addresses = (import ../../roles/gateway-services/settings.nix).addresses;
+  # chronyd and the node exporter bind loopback service addresses, which should
+  # exist before they start. link-configured@ is not bound to networkd, so they
+  # use wants and after, and a networkd restart leaves them running. Restarts
+  # back off and never hit a start limit, so they converge without a human.
+  loopbackService = {
+    wants = [ "link-configured@lo.service" ];
+    after = [ "link-configured@lo.service" ];
+    startLimitIntervalSec = 0;
+    serviceConfig = {
+      RestartSec = "1s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
+    };
+  };
   # mDNS reflection is granted per service between VLAN pairs. Each grant
   # exposes services advertised on its device VLANs to clients on its client
   # VLANs; queries cross towards the devices and answers come back, and
@@ -105,8 +119,9 @@ let
     };
   };
   netflector = pkgs.callPackage ../../packages/netflector/package.nix { };
-  # netflector exits if an interface is absent at startup; it follows later
-  # address changes itself.
+  # netflector exits if an interface is absent at startup, so the reflector is
+  # bound to these devices: it stops when one of them goes and starts again when
+  # the last of them appears. It follows later address changes itself.
   reflectorLinks = map (interface: "sys-subsystem-net-devices-${interface}.device") (
     lib.unique (
       lib.concatMap (reflector: [
@@ -139,22 +154,28 @@ in
     # Reports failed units, such as nftables or spamhaus-drop.
     enabledCollectors = [ "systemd" ];
   };
-  # chronyd and the node exporter bind loopback service addresses, which should
-  # exist before they start. link-configured@ is not bound to networkd, so they
-  # use wants and after, and a networkd restart leaves them running.
-  systemd.services.chronyd = {
-    wants = [ "link-configured@lo.service" ];
-    after = [ "link-configured@lo.service" ];
-  };
-  systemd.services.prometheus-node-exporter = {
-    wants = [ "link-configured@lo.service" ];
-    after = [ "link-configured@lo.service" ];
+  systemd.services.chronyd = loopbackService;
+  systemd.services.prometheus-node-exporter = loopbackService;
+  # FRR follows links and addresses itself and restarts with backoff without
+  # giving up, so it takes no readiness dependencies beyond nftables.
+  systemd.services.frr = {
+    after = [ "nftables.service" ];
+    startLimitIntervalSec = lib.mkForce 0;
+    serviceConfig = {
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
+    };
   };
   services.openssh.settings = {
     PasswordAuthentication = false;
     KbdInteractiveAuthentication = false;
     # Deploys log in as chris and use sudo.
     PermitRootLogin = "no";
+  };
+  # Administration must come back by itself after any failure.
+  systemd.services.sshd = lib.mkIf config.services.openssh.enable {
+    startLimitIntervalSec = 0;
+    serviceConfig.RestartSec = "1s";
   };
   # Break-glass login on the PiKVM and serial consoles, and for emergency mode,
   # must not depend on the network or on sops. The password is the 1Password
@@ -262,9 +283,10 @@ in
   # are filtered normally.
   systemd.services.discovery-reflector = {
     description = "mDNS and Roon discovery reflection between VLANs";
-    wants = reflectorLinks;
+    bindsTo = reflectorLinks;
     after = reflectorLinks;
-    wantedBy = [ "multi-user.target" ];
+    wantedBy = reflectorLinks;
+    startLimitIntervalSec = 0;
     serviceConfig = (import ./sandbox.nix) // {
       ExecStart = "${lib.getExe netflector} ${reflectorConfig}";
       DynamicUser = true;
@@ -283,7 +305,9 @@ in
       MemoryMax = "128M";
       TasksMax = 64;
       Restart = "always";
-      RestartSec = "2s";
+      RestartSec = "1s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
     };
   };
   # Resolved must not answer or join mDNS on the reflected VLANs.

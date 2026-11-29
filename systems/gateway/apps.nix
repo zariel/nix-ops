@@ -21,6 +21,7 @@ in
     wantedBy = [ "multi-user.target" ];
     wants = [ "link-configured@lo.service" ];
     after = [ "link-configured@lo.service" ];
+    startLimitIntervalSec = 0;
     serviceConfig = (import ./sandbox.nix) // {
       ExecStart = "${pkgs.matchbox-server}/bin/matchbox -address=${addresses.matchbox}:80 -log-level=info";
       User = "matchbox";
@@ -51,6 +52,8 @@ in
       IOWeight = 20;
       Restart = "on-failure";
       RestartSec = "2s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
     };
   };
   systemd.tmpfiles.rules = [

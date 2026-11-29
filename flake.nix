@@ -279,6 +279,10 @@
               pkgs = import nixpkgs { inherit system; };
               sopsModule = sops-nix.nixosModules.sops;
             };
+            gateway-lifecycle = import ./tests/gateway-lifecycle.nix {
+              pkgs = import nixpkgs { inherit system; };
+              sopsModule = sops-nix.nixosModules.sops;
+            };
             gateway-failclosed = import ./tests/gateway-failclosed.nix {
               pkgs = import nixpkgs { inherit system; };
               sopsModule = sops-nix.nixosModules.sops;

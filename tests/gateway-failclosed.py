@@ -142,7 +142,8 @@ isp.sleep(1)
 other = isp.succeed(f"tcpdump -r /tmp/boot.pcap -n -e -vv 'ether src {mac} and not arp and not (udp src port 68 and udp dst port 67)' 2>/dev/null").strip()
 assert other == "", other
 dhcp = int(isp.succeed(f"tcpdump -r /tmp/boot.pcap -n -e 'ether src {mac} and udp src port 68 and udp dst port 67' 2>/dev/null | wc -l").strip())
-print(f"DHCP client frames from wan0: {dhcp}")
+# wan0 is still raised behind the guard, so the DHCP client keeps working.
+assert dhcp > 0, dhcp
 
 # The policy never loads, so the backup holds both VIPs and the gateway holds neither.
 assert backup_has_vips()

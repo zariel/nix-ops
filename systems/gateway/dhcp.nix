@@ -169,10 +169,26 @@ in
   # Kea waits only for the LAN links, so WAN and unplugged spare ports do not
   # gate DHCP. link-configured@ is not bound to networkd, so Kea uses wants and
   # after, and a networkd restart leaves it running.
-  systemd.services.kea-dhcp4-server = lib.mkIf config.systemd.network.enable {
-    wants = networkReady;
-    after = networkReady;
-  };
+  #
+  # The configuration path is stable, so a config-only change reloads Kea, which
+  # rereads it on SIGHUP, rather than restarting it. Restarts back off and never
+  # hit a start limit.
+  systemd.services.kea-dhcp4-server = lib.mkMerge [
+    (lib.mkIf config.systemd.network.enable {
+      wants = networkReady;
+      after = networkReady;
+    })
+    {
+      startLimitIntervalSec = 0;
+      restartTriggers = lib.mkForce [ ];
+      reloadTriggers = [ config.environment.etc."kea/dhcp4-server.conf".source ];
+      serviceConfig = {
+        RestartSec = "1s";
+        RestartSteps = 5;
+        RestartMaxDelaySec = "30s";
+      };
+    }
+  ];
 
   # Replies must preserve the request's destination address for the TFTP
   # conntrack helper on this router with multiple local addresses.
@@ -185,6 +201,12 @@ in
   systemd.services.atftpd = {
     wants = [ "link-configured@lo.service" ];
     after = [ "link-configured@lo.service" ];
+    startLimitIntervalSec = 0;
+    serviceConfig = {
+      RestartSec = "1s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
+    };
   };
   systemd.tmpfiles.rules = [ "d /var/lib/tftpboot 0755 root root -" ];
 }
