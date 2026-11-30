@@ -155,6 +155,15 @@
         nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           gamemode-waybar = pkgs.callPackage ./packages/gamemode-waybar/package.nix { };
         }
+        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          gaming-installer-iso = self.nixosConfigurations.gaming-installer.config.system.build.isoImage;
+          gaming-reinstall-prepare =
+            (import ./systems/gaming/reinstall/scripts.nix { inherit pkgs; }).prepare
+              {
+                gaming = self.nixosConfigurations.gaming;
+                sourceRev = self.rev or self.dirtyRev or "unknown";
+              };
+        }
       );
 
       devShells = forAllSystems (system: {
@@ -209,6 +218,11 @@
             (mkHome ./systems/gaming/home)
             { home-manager.extraSpecialArgs = { inherit nixpkgs-discord; }; }
           ];
+        };
+        # Boots the gaming PC to back it up and reinstall it; see systems/gaming/REINSTALL.md.
+        gaming-installer = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          modules = [ ./systems/gaming/reinstall/installer.nix ];
         };
       };
 
