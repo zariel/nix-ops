@@ -1,6 +1,7 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    nixpkgs-discord.url = "github:NixOS/nixpkgs/7bdf9f80aae7d213a657a1ff4601c12a9c57a143";
 
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -62,6 +63,7 @@
     {
       self,
       nixpkgs,
+      nixpkgs-discord,
       home-manager,
       deploy-rs,
       disko,
@@ -204,6 +206,7 @@
             catppuccin.nixosModules.catppuccin
             home-manager.nixosModules.home-manager
             (mkHome ./systems/gaming/home)
+            { home-manager.extraSpecialArgs = { inherit nixpkgs-discord; }; }
           ];
         };
       };

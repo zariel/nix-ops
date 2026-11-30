@@ -260,6 +260,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-discord": {
+      "locked": {
+        "lastModified": 1796249375,
+        "narHash": "sha256-wCVyF2rxh9Vl8NtFwa60/KyiiXlWOrisG5FhX+RTlbs=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "7bdf9f80aae7d213a657a1ff4601c12a9c57a143",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "7bdf9f80aae7d213a657a1ff4601c12a9c57a143",
+        "type": "github"
+      }
+    },
     "nixpkgs_2": {
       "locked": {
         "lastModified": 1796090349,
@@ -307,6 +323,7 @@
         "katl": "katl",
         "llm-agents": "llm-agents",
         "nixpkgs": "nixpkgs_2",
+        "nixpkgs-discord": "nixpkgs-discord",
         "proton-cachy": "proton-cachy",
         "sops-nix": "sops-nix",
         "treefmt-nix": "treefmt-nix"
