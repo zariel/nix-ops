@@ -72,6 +72,8 @@ in
     katl.homeManagerModules.katl-dev
   ];
 
+  home.sessionPath = [ "${home}/.local/bin" ];
+
   home.packages = with pkgs; [
     p7zip
     unzip
