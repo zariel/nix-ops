@@ -203,6 +203,7 @@
           name = "gaming";
           specialArgs = { inherit proton-cachy; };
           extraModules = [
+            disko.nixosModules.disko
             catppuccin.nixosModules.catppuccin
             home-manager.nixosModules.home-manager
             (mkHome ./systems/gaming/home)

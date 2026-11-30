@@ -19,6 +19,7 @@ in
   imports = [
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
+    ./disk-config.nix
     ./network.nix
   ];
 
@@ -181,16 +182,7 @@ in
 
   services.fstrim.enable = true;
 
-  # Hibernate needs persistent swap; zram is useful for runtime pressure but
-  # cannot store a suspend-to-disk image after power-off.
-  swapDevices = [
-    {
-      device = "/var/lib/swapfile";
-      size = 64 * 1024;
-      priority = 10;
-      discardPolicy = "both";
-    }
-  ];
+  # disk-config.nix provides the disk-backed swapfile that hibernation needs.
   zramSwap = {
     enable = true;
     algorithm = "zstd";
@@ -297,7 +289,8 @@ in
   users.groups = {
     apps.gid = 568;
     shared.gid = 3005;
-    steam = { };
+    # The Steam library archive stores numeric group IDs and ACLs.
+    steam.gid = 982;
   };
   users.users.chris = {
     isNormalUser = true;
