@@ -170,8 +170,12 @@ backup() {
         fi
     done
 
-    scratch=$(mktemp -d)
+    # The path lists and sort's temporary files run to several gigabytes, more
+    # than the installer's RAM-backed root can be relied on to hold.
+    scratch=$run/scratch
+    mkdir -- "$scratch"
     trap 'rm -rf -- "$scratch"' EXIT
+    export TMPDIR=$scratch
     run_phase make_archive
     drop_caches
     run_phase verify_archive
