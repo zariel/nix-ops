@@ -12,7 +12,7 @@ Usage:
   gaming-reinstall backup         Back up the old system to the NAS and verify it.
   gaming-reinstall install [RUN]  Erase the disk, install the prepared system and restore RUN.
 
-RUN defaults to the newest verified backup under /run/gaming-reinstall/archives.
+RUN defaults to the newest backup attempt and must have passed verification.
 HELP
 }
 
@@ -127,18 +127,35 @@ run_phase() {
 }
 
 backup() {
-    local path
+    local path superblock
+    mount_nas
+    mkdir -p -- "$archives_dir"
+    run=$(mktemp -d "$archives_dir/run-$(date -u +%Y%m%dT%H%M%SZ.%N).XXXXXX")
+    printf 'Backup directory %s\n' "$run"
+
     mkdir -p -- "$old_root"
-    if ! mountpoint -q -- "$old_root"; then
-        # Read-only, so nothing can change the source between archiving and verification.
-        mount -o ro -- "$old_root_device" "$old_root"
+    if mountpoint -q -- "$old_root"; then
+        if [[ $(findmnt --noheadings --raw --mountpoint "$old_root" --output SOURCE) != "$(realpath -- "$old_root_device")" ]]; then
+            printf 'Unexpected filesystem mounted at %s\n' "$old_root" >&2
+            exit 1
+        fi
+        umount -- "$old_root"
     fi
-    if [[ $(findmnt --noheadings --raw --mountpoint "$old_root" --output SOURCE) != "$(realpath -- "$old_root_device")" ||
-          $(findmnt --noheadings --raw --mountpoint "$old_root" --output OPTIONS) != ro,* ]]; then
-        printf '%s must be %s mounted read-only\n' "$old_root" "$old_root_device" >&2
+    if findmnt --source "$(realpath -- "$old_root_device")" > /dev/null; then
+        printf 'The old root must be offline before backup\n' >&2
         exit 1
     fi
-    mount_nas
+    superblock=$(dumpe2fs -h "$old_root_device")
+    if ! awk '
+        /^Filesystem state:/ { clean = ($3 == "clean" && NF == 3) }
+        /^Filesystem features:/ { features = 1; for (i = 3; i <= NF; i++) if ($i == "needs_recovery") recovery = 1 }
+        END { exit !(clean && features && !recovery) }
+    ' <<< "$superblock"; then
+        printf 'The old ext4 filesystem needs recovery. Stop before backing up.\n' >&2
+        exit 1
+    fi
+    # Even a read-only ext4 mount can replay the journal unless noload is set.
+    mount -t ext4 -o ro,noload -- "$old_root_device" "$old_root"
 
     cd -- "$old_root"
     for path in "${home_paths[@]}" "${steam_paths[@]}" "${system_paths[@]}"; do
@@ -155,10 +172,6 @@ backup() {
 
     scratch=$(mktemp -d)
     trap 'rm -rf -- "$scratch"' EXIT
-    mkdir -p -- "$archives_dir"
-    run=$(mktemp -d "$archives_dir/run-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")
-    printf 'Backup directory %s\n' "$run"
-
     run_phase make_archive
     drop_caches
     run_phase verify_archive
@@ -180,13 +193,13 @@ drop_caches() {
     echo 3 > /proc/sys/vm/drop_caches
 }
 
-latest_verified_run() {
-    local marker latest=
-    for marker in "$archives_dir"/run-*/VERIFIED; do
-        [[ -f $marker ]] && latest=${marker%/VERIFIED}
+latest_run() {
+    local attempt latest=
+    for attempt in "$archives_dir"/run-*; do
+        [[ -d $attempt ]] && latest=$attempt
     done
     if [[ -z $latest ]]; then
-        printf 'No verified backup under %s\n' "$archives_dir" >&2
+        printf 'No backup attempt under %s\n' "$archives_dir" >&2
         return 1
     fi
     printf '%s\n' "$latest"
@@ -218,7 +231,7 @@ install_system() {
     if [[ -n $1 ]]; then
         run=$(realpath -e -- "$1")
     else
-        run=$(latest_verified_run)
+        run=$(latest_run)
     fi
     if [[ ! -f $run/VERIFIED || ! -f $run/SHA256SUMS ]]; then
         printf 'Choose a backup run with VERIFIED and SHA256SUMS: %s\n' "$run" >&2
@@ -227,14 +240,17 @@ install_system() {
     toplevel=$(manifest_value toplevel)
     disko_script=$(manifest_value disko_script)
     source_rev=$(manifest_value source_rev)
-    nix path-info --store "$nix_cache" "$toplevel" "$disko_script" > /dev/null
     if mountpoint -q -- "$old_root"; then
         umount -- "$old_root"
     fi
 
     printf 'Checking the archive checksums in %s before erasing anything\n' "$run"
     drop_caches
-    (cd -- "$run" && sha256sum --check --strict SHA256SUMS)
+    # Match the manifest writer's order so an incomplete manifest cannot skip an archive.
+    (cd -- "$run" && sha256sum -- home.tar steam.tar system.tar | diff -u -- SHA256SUMS -)
+
+    printf 'Verifying the prepared system and disk layout in the NAS cache\n'
+    nix store verify --store "$nix_cache" --recursive --no-trust "$toplevel" "$disko_script"
 
     printf '\nBackup:  %s (verified %s)\nSystem:  %s\nSource:  %s\n\n' \
         "$run" "$(cat -- "$run/VERIFIED")" "$toplevel" "$source_rev"

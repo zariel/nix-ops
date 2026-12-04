@@ -36,7 +36,7 @@ It ends with `Prepared the reinstall of /nix/store/…-nixos-system-gaming-… (
 
 Do not activate this revision on the old system with `nixos-rebuild`, `nh os` or deploy-rs. A pre-switch check refuses while `/` is not Btrfs, because the old disk has no Btrfs root and the next boot would fail.
 
-Then shut down normally (`systemctl poweroff`). The backup mounts the old root read-only, so it needs a clean ext4 journal.
+Then shut down normally (`systemctl poweroff`). The backup checks the unmounted ext4 filesystem for a clean state and mounts it read-only with journal replay disabled.
 
 ## 2. Boot the USB stick
 
@@ -67,9 +67,9 @@ The backup changes nothing on the disk. If it fails, it names the archive and th
 sudo gaming-reinstall install
 ```
 
-It uses the newest verified backup unless you name a run directory as an argument. It then:
+It selects the newest backup attempt and stops if that attempt did not pass verification. To deliberately restore an older verified run, pass its directory to `gaming-reinstall install`. The installer then:
 
-1. checks the checksums of all three archives, which takes about an hour,
+1. hashes all three required archives and compares the results with the verified manifest, then reads and verifies the full system and Disko closures from the NAS cache,
 2. prints the backup, the system and its source commit, and the disks, and asks you to type `ERASE`,
 3. partitions and formats the Samsung NVMe (serial `S46FNA0N900402`) and mounts it at `/mnt`,
 4. restores the system state, including the SSH host key, whose fingerprint it prints,
@@ -111,7 +111,7 @@ When the new system has run for a while, delete the old backups under `/mnt/bigh
 
 ## Rebuild the USB stick
 
-Only a change to the installer image needs a new stick: `reinstall/installer.nix`, `reinstall/*.sh`, `network.nix` or this runbook.
+Rebuild and rewrite the stick when its contents change. The image embeds this runbook, the reinstall command and its runtime dependencies from `reinstall/scripts.nix`, and the installer configuration from `reinstall/installer.nix` and `network.nix`. Changes to pinned packages can also change the image.
 
 ```bash
 nix build .#gaming-installer-iso

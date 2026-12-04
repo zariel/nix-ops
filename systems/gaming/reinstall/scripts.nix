@@ -31,6 +31,8 @@ in
     name = "gaming-reinstall";
     runtimeInputs = tools ++ [
       pkgs.diffutils
+      pkgs.e2fsprogs
+      pkgs.gawk
       pkgs.openssh
     ];
     text = common + builtins.readFile ./gaming-reinstall.sh;
