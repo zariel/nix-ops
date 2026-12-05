@@ -46,6 +46,10 @@
         nil = {
           command = "nil";
         };
+
+        zls.config.zls = {
+          build_on_save = true;
+        };
       };
 
       language = [
@@ -95,6 +99,7 @@
     ltex-ls-plus
     ruff
     pyright
+    zls
 
     # Formatters
     nixfmt
