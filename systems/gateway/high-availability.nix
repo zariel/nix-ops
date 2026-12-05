@@ -67,6 +67,15 @@ let
   # dependency of the system, even though the unit now names /etc instead.
   moduleConf = builtins.appendContext moduleConfPlain (builtins.getContext moduleExecStart);
   etcConfPath = "/etc/keepalived/keepalived.conf";
+  # Exact keepalived messages that mean a check script could not run. A check that cannot run counts as
+  # passed, so gateway-vrrp-reclaim, gateway-boot-ready and the tests all read this one list.
+  scriptErrorPatterns = [
+    "is not executable for uid:gid"
+    "Unable to set uid:gid"
+    "Disabling track script"
+    "Couldn't set"
+    "Error exec-ing"
+  ];
 in
 {
   services.keepalived = {
@@ -162,6 +171,12 @@ in
     # keepalived reads the module's rendered file from a stable path, so a
     # SIGHUP reload picks up configuration changes.
     "keepalived/keepalived.conf".source = moduleConf;
+
+    # One fixed string per line, read by gateway-vrrp-reclaim, gateway-boot-ready and the gateway tests.
+    "keepalived/script-error-patterns" = {
+      mode = "0644";
+      text = lib.concatStringsSep "\n" scriptErrorPatterns + "\n";
+    };
   };
 
   # The build cannot run keepalived against the gateway's check script and VRRP
@@ -187,6 +202,9 @@ in
     # change restarts it, which drops both VIPs until they are preempted back.
     # gateway-vrrp-reclaim makes that VIP hand-back a deploy check.
     reloadTriggers = [ moduleConf ];
+    # A unit change becomes one restart after activation, instead of a stop before activation and a
+    # start afterwards, which would leave the gateway without VIPs for the whole activation.
+    stopIfChanged = false;
     # The module's Restart and RestartSec are restated with the backoff policy.
     startLimitIntervalSec = 0;
     serviceConfig = {
@@ -227,7 +245,7 @@ in
       # A disabled track script leaves the VIPs where they are, so it is rejected at deploy time here
       # and at boot by gateway-boot-ready, instead of failing over at runtime to a backup that has no WAN.
       invocation=$(systemctl show -p InvocationID --value keepalived.service)
-      if [ -n "$invocation" ] && journalctl _SYSTEMD_INVOCATION_ID="$invocation" --no-pager | grep -qiE 'disabling|Disabling track script|is not executable'; then
+      if [ -n "$invocation" ] && journalctl _SYSTEMD_INVOCATION_ID="$invocation" --no-pager | grep -qFf /etc/keepalived/script-error-patterns; then
         echo "keepalived disabled its check script; refusing to count the gateway as ready" >&2
         exit 1
       fi

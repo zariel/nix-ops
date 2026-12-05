@@ -19,7 +19,7 @@ let
 in
 pkgs.testers.runNixOSTest {
   name = "gateway-deploy";
-  globalTimeout = 600;
+  globalTimeout = 1500;
   nodes = system.nodes // {
     gateway =
       { config, lib, ... }:
@@ -142,6 +142,38 @@ pkgs.testers.runNixOSTest {
             systemd.services.systemd-networkd.environment.BUMPED = "1";
             systemd.services."link-configured@".environment.BUMPED = "1";
           };
+        # VLAN 70 and its Kea subnet arrive in one switch. networkd creates bond0.70 only after the switch
+        # activates it, so the pre-switch check must work before the interface exists. Kea starts after
+        # networkd configures the new interface. The VLAN copies the 40-vlan form in network.nix; 10.1.7.0/24
+        # is used by no production VLAN or subnet.
+        specialisation.new-vlan.configuration = {
+          systemd.network.netdevs."30-vlan70" = {
+            netdevConfig = {
+              Name = "bond0.70";
+              Kind = "vlan";
+              MTUBytes = "1500";
+            };
+            vlanConfig.Id = 70;
+          };
+          systemd.network.networks."40-vlan70" = {
+            matchConfig.Name = "bond0.70";
+            address = [ "10.1.7.1/24" ];
+            networkConfig.ConfigureWithoutCarrier = true;
+            linkConfig.RequiredForOnline = "no-carrier";
+          };
+          # The list option merges with the production VLAN list on bond0.
+          systemd.network.networks."30-bond".vlan = [ "bond0.70" ];
+          # The list options merge with the production subnets and interfaces.
+          services.kea.dhcp4.settings.subnet4 = [
+            {
+              id = 70;
+              subnet = "10.1.7.0/24";
+              interface = "bond0.70";
+              pools = [ { pool = "10.1.7.100 - 10.1.7.200"; } ];
+            }
+          ];
+          services.kea.dhcp4.settings.interfaces-config.interfaces = [ "bond0.70" ];
+        };
       };
     lan =
       { lib, ... }:

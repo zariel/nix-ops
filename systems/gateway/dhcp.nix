@@ -11,7 +11,14 @@ let
   dns = import ../../roles/dhcp-dns/settings.nix { inherit lib; };
   subnets = dns.networks;
   interfaces = lib.mapAttrsToList (_: subnet: "bond0.${toString subnet.id}") subnets;
-  networkReady = map (interface: "link-configured@${interface}.service") interfaces;
+  cfg = config.services.kea.dhcp4;
+  networkReady = map (interface: "link-configured@${interface}.service") (
+    lib.unique (
+      cfg.settings.interfaces-config.interfaces
+      ++ lib.concatMap (subnet: lib.optional (subnet ? interface) subnet.interface) cfg.settings.subnet4
+    )
+  );
+  controlSocket = "/run/kea/dhcp4.sock";
   # kea-dhcp4 loads its hooks from these paths, so the check reads them from the unit.
   keaEnvironment = lib.concatStringsSep "\n" (
     lib.mapAttrsToList (
@@ -19,6 +26,18 @@ let
     ) config.systemd.services.kea-dhcp4-server.environment
   );
   keaConfigTest = "${config.services.kea.package}/bin/kea-dhcp4 -t";
+  # The pre-switch check runs before networkd can create new VLANs. Omit interface
+  # names from that check so it can still validate pools, reservations and hooks.
+  keaStripInterfaces = ''del(.Dhcp4.subnet4[]?.interface) | .Dhcp4."interfaces-config".interfaces = []'';
+  keaReload = pkgs.writeShellScript "gateway-kea-reload" ''
+    set -euo pipefail
+    response=$(printf '%s\n' '{"command":"config-reload"}' |
+      ${lib.getExe' pkgs.coreutils "timeout"} 15s ${lib.getExe pkgs.socat} -t 10 - UNIX-CONNECT:${controlSocket})
+    if ! ${lib.getExe pkgs.jq} -e '.result == 0' <<< "$response" >/dev/null; then
+      echo "Kea did not apply the DHCPv4 configuration: $response" >&2
+      exit 1
+    fi
+  '';
 in
 {
   imports = [
@@ -30,6 +49,10 @@ in
     enable = true;
     settings = {
       authoritative = true;
+      control-socket = {
+        socket-type = "unix";
+        socket-name = controlSocket;
+      };
       # As VyOS's ping-check does, probe an address before offering it, so a
       # client still holding a lease Kea has no record of keeps its address.
       hooks-libraries = [
@@ -178,9 +201,10 @@ in
   # gate DHCP. link-configured@ is not bound to networkd, so Kea uses wants and
   # after, and a networkd restart leaves it running.
   #
-  # The configuration path is stable, so a config-only change reloads Kea, which
-  # rereads it on SIGHUP, rather than restarting it. Restarts back off and never
-  # hit a start limit.
+  # NixOS runs reload jobs before restarting networkd. Interface changes also
+  # change Kea's unit dependencies, so Kea restarts after networkd and its links
+  # instead of reloading against the old network. Config-only reloads wait for
+  # Kea's control reply so the switch sees any rejection.
   systemd.services.kea-dhcp4-server = lib.mkMerge [
     (lib.mkIf config.systemd.network.enable {
       wants = networkReady;
@@ -190,14 +214,8 @@ in
       startLimitIntervalSec = 0;
       restartTriggers = lib.mkForce [ ];
       reloadTriggers = [ config.environment.etc."kea/dhcp4-server.conf".source ];
-      # The reload tests the configuration before SIGHUP, because systemd stops at the
-      # first failing ExecReload command, so an invalid configuration keeps the
-      # running daemon's configuration. The unit's environment supplies the hook paths.
       serviceConfig = {
-        ExecReload = lib.mkForce [
-          "${keaConfigTest} /etc/kea/dhcp4-server.conf"
-          "${lib.getExe' pkgs.coreutils "kill"} -HUP $MAINPID"
-        ];
+        ExecReload = lib.mkForce "${keaReload}";
         RestartSec = "1s";
         RestartSteps = 5;
         RestartMaxDelaySec = "30s";
@@ -207,9 +225,16 @@ in
 
   # The build cannot run Kea against its hooks the way the gateway does, so this
   # checks the new configuration with the new Kea before anything is activated.
+  # The subshell keeps the copy's trap local, so the check neither depends on nor replaces the
+  # shell's own exit handling.
   system.preSwitchChecks.gateway-kea = ''
     ${keaEnvironment}
-    ${keaConfigTest} "$1/etc/kea/dhcp4-server.conf" || {
+    (
+      check=$(mktemp -p /run) || exit 1
+      trap 'rm -f "$check"' EXIT
+      ${lib.getExe pkgs.jq} ${lib.escapeShellArg keaStripInterfaces} "$1/etc/kea/dhcp4-server.conf" > "$check" || exit 1
+      ${keaConfigTest} "$check"
+    ) || {
       echo "gateway kea configuration check failed" >&2
       exit 1
     }

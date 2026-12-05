@@ -57,6 +57,17 @@ def main_pid(unit):
     return gateway.succeed(f"systemctl show {unit} -p MainPID --value").strip()
 
 
+def longest_reply_gap(log):
+    # Returns the longest time between two consecutive answered replies, from ping -D timestamps. A lost
+    # icmp_seq leaves its neighbours' timestamps apart, so the gap covers the loss.
+    replies = sorted(
+        (int(seq), float(stamp))
+        for stamp, seq in re.findall(r"^\[(\d+\.\d+)\] \d+ bytes from .*?icmp_seq=(\d+)", log, re.M)
+    )
+    assert len(replies) > 1, log
+    return max(later[1] - earlier[1] for earlier, later in zip(replies, replies[1:]))
+
+
 def address_deletions(log, links):
     # Address deletions on the given links. The probe address and VIP that the next generation adds
     # are deleted on rollback by design, so they are not counted.
@@ -166,7 +177,8 @@ reclaim_before = invocation_ids(gateway, [reclaim])[reclaim]
 bump_cursor = journal_cursor(gateway, "keepalived")
 gateway.succeed("(ip monitor address link route > /tmp/deploy-monitor-bumped.log 2>&1 &)")
 # Started before the switch so that the ping covers the keepalived restart.
-lan.succeed("ip netns exec trusted ping -i 0.2 -c 300 198.18.0.1 > /tmp/bump-ping.log 2>&1 &")
+# -D stamps each reply and -O reports lost ones; both are iputils options, and the lan node's ping is iputils.
+lan.succeed("ip netns exec trusted ping -D -i 0.2 -O -c 300 198.18.0.1 > /tmp/bump-ping.log 2>&1 &")
 
 status, output = lan.execute(trusted + shlex.quote("sudo -n /run/booted-system/specialisation/bumped/bin/switch-to-configuration test 2>&1"))
 assert status == 0, output
@@ -207,12 +219,10 @@ assert not address_deletions(bumped_monitor, ["wan0"]), bumped_monitor
 # The ping runs for about 60 s from before the bump switch, so wait for it to exit before reading it.
 lan.wait_until_succeeds("! pgrep ping", timeout=120)
 bump_ping = lan.succeed("cat /tmp/bump-ping.log")
-bump_summary = re.search(r"(\d+) packets transmitted, (\d+) received", bump_ping)
-assert bump_summary, bump_ping
-bump_sent, bump_received = map(int, bump_summary.groups())
-lost_seconds = (bump_sent - bump_received) * 0.2
-print(f"Trusted WAN loss across the keepalived restart: {lost_seconds:.1f} s")
-assert lost_seconds <= 10, bump_ping
+assert "packets transmitted" in bump_ping, bump_ping
+gap = longest_reply_gap(bump_ping)
+print(f"Longest Trusted WAN gap across the keepalived restart: {gap:.1f} s")
+assert gap <= 10, bump_ping
 
 deploy("/run/booted-system")
 unchanged(before)
@@ -280,6 +290,41 @@ assert gateway_vips(gateway) == vips, "the refused switch changed the VIPs"
 unchanged(before)
 administrable(lan)
 gateway.succeed("systemctl is-active kea-dhcp4-server.service")
+
+# VLAN 70 and its Kea subnet come in one switch. The pre-switch check runs before networkd creates bond0.70, so it
+# must pass without the interface. keepalived and frr are not restarted by this switch or by the rollback.
+vlan_units = ["keepalived.service", "frr.service"]
+vlan_ids = invocation_ids(gateway, vlan_units)
+kea_cursor = journal_cursor(gateway, "kea-dhcp4-server")
+gateway.fail("ip link show bond0.70")
+deploy("/run/booted-system/specialisation/new-vlan")
+unchanged(before)
+administrable(lan)
+gateway.wait_until_succeeds("ip link show bond0.70", timeout=60)
+
+# Kea logs "listening on interface" as soon as a configuration names the interface, even while the interface is
+# missing, and logs a successful socket open at debug level. The journal therefore cannot show that Kea serves
+# the subnet, so the socket is checked: Kea binds the unicast address 10.1.7.1 on port 67 once bond0.70 has it.
+try:
+    wait_output(
+        gateway,
+        "ss -H -uln | grep -F '10.1.7.1:67'",
+        lambda output: "10.1.7.1:67" in output,
+        timeout=60,
+    )
+except AssertionError as error:
+    kea_journal = journal_since(gateway, "kea-dhcp4-server", kea_cursor)
+    raise AssertionError(
+        f"Kea did not bind 10.1.7.1:67 on bond0.70: {error}\nKea journal since the switch:\n{kea_journal}"
+    ) from error
+
+# Rollback stops DHCP on the removed subnet. A netdev can outlive its networkd
+# configuration, so observe the DHCP socket separately from the link.
+deploy("/run/booted-system")
+gateway.wait_until_succeeds("! ss -H -uln | grep -F '10.1.7.1:67'", timeout=30)
+unchanged(before)
+administrable(lan)
+assert invocation_ids(gateway, vlan_units) == vlan_ids, (vlan_ids, invocation_ids(gateway, vlan_units))
 
 held = int(lan.succeed("grep -c alive /tmp/held.log"))
 lan.sleep(3)

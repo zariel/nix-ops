@@ -246,13 +246,10 @@ def assert_no_hot_restarts(m: QemuMachine, allowed: Collection[str] = ()) -> Non
 
 
 def assert_no_keepalived_script_errors(m: QemuMachine) -> None:
-    # Guarantees keepalived logged no line showing a check script it could not run this boot, since such a check counts as passed.
+    # Guarantees keepalived logged no line showing a check script it could not run this boot, since such a check counts as passed. The patterns are the gateway's own list, read from the machine.
+    patterns = [line for line in m.succeed("cat /etc/keepalived/script-error-patterns").splitlines() if line]
     lines = m.succeed("journalctl -b -u keepalived --no-pager").splitlines()
-    errors = [
-        line
-        for line in lines
-        if any(marker in line for marker in ("isabling", "Couldn't set", "Error exec-ing", "is not executable", "Unable to set"))
-    ]
+    errors = [line for line in lines if any(pattern in line for pattern in patterns)]
     assert not errors, "\n".join(errors[:10])
 
 
