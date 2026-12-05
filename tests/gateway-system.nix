@@ -176,8 +176,8 @@ in
       ];
       environment.etc."gateway-build.nix".source = build;
     };
-    lan = { config, ... }: {
-      virtualisation.vlans = [ 1 ];
+    lan = { config, lib, ... }: {
+      virtualisation.vlans = [ 1 4 ];
       # The LACP partner needs the same speed and duplex as the gateway's port to aggregate it.
       virtualisation.qemu.options = [
         "-global virtio-net-pci.speed=10000"
@@ -185,6 +185,7 @@ in
       ];
       networking.useDHCP = false;
       networking.firewall.enable = false;
+      networking.interfaces.eth1.ipv4.addresses = lib.mkForce [ ];
       assertions = [ (linkMatchAssertion config) ];
       systemd.network = {
         enable = true;
@@ -211,6 +212,10 @@ in
             };
             vlanConfig.Id = 3001;
           };
+          "20-fabric".netdevConfig = {
+            Name = "fabric";
+            Kind = "bridge";
+          };
         };
         networks = {
           "10-eth1" = {
@@ -219,6 +224,14 @@ in
           };
           "10-bond0" = {
             matchConfig.Name = "bond0";
+            networkConfig.Bridge = "fabric";
+          };
+          "10-backup-port" = {
+            matchConfig.MACAddress = qemuNicMac 4 config.virtualisation.test.nodeNumber;
+            networkConfig.Bridge = "fabric";
+          };
+          "10-fabric" = {
+            matchConfig.Name = "fabric";
             vlan = [ "core" ];
           };
           "20-core" = {
@@ -315,12 +328,12 @@ in
   # The shared helpers come first, so each test script sees them as module-level names.
   testScript = file: builtins.readFile ./gateway-helpers.py + "\n" + builtins.readFile file;
 
-  # Stands in for trusted-backup's VRRP peer, with the same keepalived and
-  # routing as systems/trusted-backup/routing.nix, on a single test VLAN trunk.
+  # The standby's trunk joins the fabric independently of the LACP link
+  # to the primary, so clients can still reach the standby when it is down.
   backup =
     { ... }:
     {
-      virtualisation.vlans = [ 1 ];
+      virtualisation.vlans = [ 4 ];
       networking.useDHCP = false;
       networking.firewall.enable = false;
       systemd.network = {

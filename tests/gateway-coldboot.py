@@ -44,6 +44,7 @@ gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep 'Ente
 backup.wait_for_unit("keepalived.service")
 # The backup's VRRP waits out vrrp_startup_delay (10 s) before it can take over.
 wait_vrrp_standby(backup)
+add_trusted_client(lan)
 
 # keepalived releases the VIPs and sends a priority-0 advert as shutdown starts, so the backup takes over without waiting out the advert timeout.
 # The unit is read while the gateway still runs; keepalived stops before nftables, so the VIPs are released before the guard goes in.
@@ -60,6 +61,7 @@ assert status == 0 and elapsed < 2.0, f"backup took {elapsed:.3f} s to hold 10.1
 assert backup_vips(backup), "backup does not hold both gateway VIPs after the takeover"
 assert "nftables.service" in keepalived_after.split(), keepalived_after
 gateway.wait_for_shutdown()
+lan.wait_until_succeeds("ip netns exec trusted ping -c1 -W2 10.1.2.1", timeout=15)
 
 # The link is taken down through the QEMU monitor right after start, long before the guest driver raises it.
 gateway.start()
@@ -97,7 +99,6 @@ backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -F 10.1.2.1/24"
 gateway.wait_until_succeeds("vtysh -c 'show bgp neighbors 10.254.0.1' | grep -F 'BGP state = Established'", timeout=120)
 
 # A Trusted client is issued a DHCP lease by the restored gateway.
-add_trusted_client(lan)
 lan.succeed("ip netns exec trusted python /etc/gateway-dhcp.py trusted")
 assert invocation_ids(gateway, [kea]) == kea_before
 assert_no_hot_restarts(gateway)

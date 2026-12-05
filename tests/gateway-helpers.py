@@ -16,7 +16,7 @@ ssh_options = "-n -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no 
 def add_trusted_client(lan: QemuMachine) -> None:
     # Guarantees a Trusted client at 10.1.2.10 with its default route via the gateway VIP, in its own namespace.
     lan.succeed(
-        "ip netns add trusted; ip link add peer link bond0 type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1"
+        "ip netns add trusted; ip link add peer link fabric type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1"
     )
 
 

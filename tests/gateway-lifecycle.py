@@ -211,7 +211,7 @@ assert invocation_ids(gateway, [cake]) != cake_before
 # DHCP sockets follow the recreated guest VLAN without restarting Kea. Use
 # the packet client so a listening socket with the old ifindex cannot pass.
 lan.succeed(
-    "ip netns add guest; ip link add peer link bond0 type vlan id 30; ip link set peer netns guest; "
+    "ip netns add guest; ip link add peer link fabric type vlan id 30; ip link set peer netns guest; "
     "ip -n guest link set lo up; ip -n guest link set peer up"
 )
 guest_dhcp = "ip netns exec guest python /etc/gateway-dhcp.py guest"

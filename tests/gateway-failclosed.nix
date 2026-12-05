@@ -35,6 +35,7 @@ pkgs.testers.runNixOSTest {
         virtualisation.vlans = lib.mkForce [
           1
           3
+          4
         ];
         # Beefchunk's end of the out-of-band network.
         systemd.network.networks."20-oob" = {
