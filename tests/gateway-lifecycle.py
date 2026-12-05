@@ -208,4 +208,21 @@ gateway.succeed("ip link show ifb0")
 gateway.succeed("tc filter show dev wan0 parent ffff: | grep -F mirred")
 assert invocation_ids(gateway, [cake]) != cake_before
 
+# DHCP sockets follow the recreated guest VLAN without restarting Kea. Use
+# the packet client so a listening socket with the old ifindex cannot pass.
+lan.succeed(
+    "ip netns add guest; ip link add peer link bond0 type vlan id 30; ip link set peer netns guest; "
+    "ip -n guest link set lo up; ip -n guest link set peer up"
+)
+guest_dhcp = "ip netns exec guest python /etc/gateway-dhcp.py guest"
+lan.succeed(guest_dhcp)
+kea = "kea-dhcp4-server.service"
+kea_before = invocation_ids(gateway, [kea])
+old_ifindex = gateway.succeed("cat /sys/class/net/bond0.30/ifindex")
+gateway.succeed("ip link delete bond0.30; networkctl reconfigure bond0")
+gateway.wait_for_unit("link-configured@bond0.30.service")
+assert gateway.succeed("cat /sys/class/net/bond0.30/ifindex") != old_ifindex
+lan.succeed(guest_dhcp)
+assert invocation_ids(gateway, [kea]) == kea_before
+
 assert_no_hot_restarts(gateway)

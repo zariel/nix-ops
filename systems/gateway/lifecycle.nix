@@ -1,24 +1,44 @@
 # Link readiness that consumers order after. A restart, reload or stop of
 # networkd or a readiness unit must never stop or restart another unit, so
 # consumers only want and order after them.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  ...
+}:
 let
   device = interface: "sys-subsystem-net-devices-${interface}.device";
+  kea = config.services.kea.dhcp4;
+  dhcpInterfaces = lib.optionals (kea.enable && config.systemd.network.enable) (
+    lib.unique (
+      kea.settings.interfaces-config.interfaces
+      ++ lib.concatMap (subnet: lib.optional (subnet ? interface) subnet.interface) kea.settings.subnet4
+    )
+  );
+  dhcpLinks = map (interface: "link-configured@${interface}.service") dhcpInterfaces;
+  systemctl = "${config.systemd.package}/bin/systemctl";
   # Links whose configuration consumers wait for. lo has no device unit; the
   # others are re-awaited whenever their device reappears.
-  linkInterfaces = [
-    "bond0.10"
-    "bond0.20"
-    "bond0.30"
-    "bond0.40"
-    "bond0.60"
-    "bond0.100"
-    "bond0.3001"
-    "wan0"
-  ];
+  linkInterfaces = lib.unique (
+    [
+      "bond0.10"
+      "bond0.20"
+      "bond0.30"
+      "bond0.40"
+      "bond0.60"
+      "bond0.100"
+      "bond0.3001"
+      "wan0"
+    ]
+    ++ dhcpInterfaces
+  );
 in
 {
   systemd.services = {
+    kea-dhcp4-server = lib.mkIf (dhcpLinks != [ ]) {
+      wants = dhcpLinks;
+      after = dhcpLinks;
+    };
     # Unlike upstream systemd-networkd-wait-online@, this is not bound to
     # networkd, so a networkd restart leaves it and its consumers running.
     "link-configured@" = {
@@ -84,6 +104,10 @@ in
         bindsTo = [ (device interface) ];
         after = [ (device interface) ];
         wantedBy = [ (device interface) ];
+        # Kea's existing packet socket uses the old ifindex after recreation.
+        # Queue a reload without waiting for a unit ordered after this one.
+        serviceConfig.ExecStartPost = lib.mkIf (lib.elem interface dhcpInterfaces)
+          "${systemctl} --no-block try-reload-or-restart kea-dhcp4-server.service";
       }
     ) linkInterfaces
   );

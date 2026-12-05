@@ -11,13 +11,6 @@ let
   dns = import ../../roles/dhcp-dns/settings.nix { inherit lib; };
   subnets = dns.networks;
   interfaces = lib.mapAttrsToList (_: subnet: "bond0.${toString subnet.id}") subnets;
-  cfg = config.services.kea.dhcp4;
-  networkReady = map (interface: "link-configured@${interface}.service") (
-    lib.unique (
-      cfg.settings.interfaces-config.interfaces
-      ++ lib.concatMap (subnet: lib.optional (subnet ? interface) subnet.interface) cfg.settings.subnet4
-    )
-  );
   controlSocket = "/run/kea/dhcp4.sock";
   # kea-dhcp4 loads its hooks from these paths, so the check reads them from the unit.
   keaEnvironment = lib.concatStringsSep "\n" (
@@ -205,23 +198,17 @@ in
   # change Kea's unit dependencies, so Kea restarts after networkd and its links
   # instead of reloading against the old network. Config-only reloads wait for
   # Kea's control reply so the switch sees any rejection.
-  systemd.services.kea-dhcp4-server = lib.mkMerge [
-    (lib.mkIf config.systemd.network.enable {
-      wants = networkReady;
-      after = networkReady;
-    })
-    {
-      startLimitIntervalSec = 0;
-      restartTriggers = lib.mkForce [ ];
-      reloadTriggers = [ config.environment.etc."kea/dhcp4-server.conf".source ];
-      serviceConfig = {
-        ExecReload = lib.mkForce "${keaReload}";
-        RestartSec = "1s";
-        RestartSteps = 5;
-        RestartMaxDelaySec = "30s";
-      };
-    }
-  ];
+  systemd.services.kea-dhcp4-server = {
+    startLimitIntervalSec = 0;
+    restartTriggers = lib.mkForce [ ];
+    reloadTriggers = [ config.environment.etc."kea/dhcp4-server.conf".source ];
+    serviceConfig = {
+      ExecReload = lib.mkForce "${keaReload}";
+      RestartSec = "1s";
+      RestartSteps = 5;
+      RestartMaxDelaySec = "30s";
+    };
+  };
 
   # The build cannot run Kea against its hooks the way the gateway does, so this
   # checks the new configuration with the new Kea before anything is activated.

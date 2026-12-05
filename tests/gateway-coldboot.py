@@ -72,7 +72,15 @@ gateway.wait_until_succeeds("systemctl is-active keepalived.service", timeout=12
 
 # The gateway stays degraded across the window, and a switch completes inside it.
 assert_degraded()
+kea = "kea-dhcp4-server.service"
+kea_before = invocation_ids(gateway, [kea])
 gateway.sleep(60)
+# At least two attempts on the same interface prove that the server retries
+# the socket open while the carrier is down.
+attempts = gateway.succeed(
+    "journalctl -b -u kea-dhcp4-server --no-pager | grep -c 'DHCPSRV_OPEN_SOCKET_FAIL.*bond0.20 is not running'"
+).strip()
+assert int(attempts) >= 2, attempts
 # A switch must not block on a link that waits for carrier.
 gateway.succeed("timeout 60 /run/current-system/bin/switch-to-configuration test")
 gateway.sleep(90)
@@ -91,4 +99,5 @@ gateway.wait_until_succeeds("vtysh -c 'show bgp neighbors 10.254.0.1' | grep -F 
 # A Trusted client is issued a DHCP lease by the restored gateway.
 add_trusted_client(lan)
 lan.succeed("ip netns exec trusted python /etc/gateway-dhcp.py trusted")
+assert invocation_ids(gateway, [kea]) == kea_before
 assert_no_hot_restarts(gateway)
