@@ -318,10 +318,7 @@ except AssertionError as error:
         f"Kea did not bind 10.1.7.1:67 on bond0.70: {error}\nKea journal since the switch:\n{kea_journal}"
     ) from error
 
-lan.succeed(
-    "ip netns add new-vlan; ip link add peer link fabric type vlan id 70; ip link set peer netns new-vlan; "
-    "ip -n new-vlan link set lo up; ip -n new-vlan link set peer up"
-)
+add_vlan_client(lan, "new-vlan", 70)
 lan.succeed("printf '%s\n' '#!/bin/sh' 'if [ \"$1\" = bound ]; then echo \"leased $ip\"; fi' >/tmp/report-lease; chmod +x /tmp/report-lease")
 lan.succeed(
     "ip netns exec new-vlan busybox udhcpc -f -n -q -t 4 -T 2 -i peer -s /tmp/report-lease "

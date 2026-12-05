@@ -13,11 +13,17 @@ BACKUP_VIPS = (("trusted", "10.1.2.1/24"), ("servers", "10.1.1.1/24"))
 ssh_options = "-n -F /dev/null -i /etc/test-ssh-key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=5"
 
 
-def add_trusted_client(lan: QemuMachine) -> None:
-    # Guarantees a Trusted client at 10.1.2.10 with its default route via the gateway VIP, in its own namespace.
+def add_vlan_client(lan: QemuMachine, name: str, vlan: int) -> None:
+    namespace = quote(name)
     lan.succeed(
-        "ip netns add trusted; ip link add peer link fabric type vlan id 20; ip link set peer netns trusted; ip -n trusted link set lo up; ip -n trusted link set peer up; ip -n trusted addr add 10.1.2.10/24 dev peer; ip -n trusted route add default via 10.1.2.1"
+        f"ip netns add {namespace} && ip link add peer link fabric type vlan id {vlan} && "
+        f"ip link set peer netns {namespace} && ip -n {namespace} link set lo up && ip -n {namespace} link set peer up"
     )
+
+
+def add_trusted_client(lan: QemuMachine) -> None:
+    add_vlan_client(lan, "trusted", 20)
+    lan.succeed("ip -n trusted addr add 10.1.2.10/24 dev peer && ip -n trusted route add default via 10.1.2.1")
 
 
 def administrable(lan: QemuMachine) -> None:
