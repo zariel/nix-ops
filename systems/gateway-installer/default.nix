@@ -16,6 +16,8 @@ let
   );
 in
 {
+  imports = [ ../gateway/rescue-link.nix ];
+
   isoImage.storeContents = [ gatewaySystem ];
   # Larger and faster to build than the default xz; an installer is rebuilt
   # often and written to USB rather than downloaded.
@@ -30,12 +32,23 @@ in
   users.users.root.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINiFPVXT03FdYS3BKuqNmgplaGrzNc6i++77vCI2AJ8c id_ed25519"
   ];
+  services.openssh.settings.PermitRootLogin = "prohibit-password";
+
+  networking.networkmanager.enable = lib.mkForce false;
+  networking.useDHCP = false;
+  systemd.network = {
+    enable = true;
+    wait-online.enable = false;
+  };
 
   environment.etc."gateway-system".text = "${gatewaySystem}\n";
 
   # Mount the new root at /mnt (and its ESP at /mnt/boot) first; see
   # docs/gateway.md "Installation and state transfer".
   environment.systemPackages = [
+    pkgs.partclone
+    pkgs.pv
+    pkgs.zstd
     (pkgs.writeShellApplication {
       name = "install-gateway";
       runtimeInputs = [

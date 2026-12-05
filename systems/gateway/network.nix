@@ -62,10 +62,11 @@ let
     lan1 = "08:c0:eb:0f:e4:31";
     spare0 = "a0:36:9f:a9:0d:3a";
     wan0 = "a0:36:9f:a9:0d:3b";
-    rescue0 = "50:9a:4c:4b:f6:0c";
   };
 in
 {
+  imports = [ ./rescue-link.nix ];
+
   networking.useDHCP = false;
   networking.networkmanager.enable = false;
   networking.nameservers = [ "1.1.1.1" ] ++ lib.optional ipv6WanEnabled "2606:4700:4700::1111";
@@ -262,20 +263,7 @@ in
       # network, cabled only for cutover and maintenance. Its VRF keeps the OOB
       # routes out of the main table; the firewall admits only SSH through it
       # and forwards nothing to or from it.
-      "30-rescue0" = {
-        matchConfig.Name = "rescue0";
-        address = [ "10.1.254.50/24" ];
-        routes = [ { Gateway = "10.1.254.1"; } ];
-        networkConfig = {
-          VRF = "vrf-oob";
-          DHCP = "no";
-          LinkLocalAddressing = "no";
-          IPv6AcceptRA = false;
-          # This port never routes.
-          IPv4Forwarding = false;
-        };
-        linkConfig.RequiredForOnline = "no";
-      };
+      "30-rescue0".networkConfig.VRF = "vrf-oob";
       "30-vrf-oob" = {
         matchConfig.Name = "vrf-oob";
         networkConfig = {
