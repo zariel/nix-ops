@@ -139,7 +139,12 @@
             ];
           };
           extraSpecialArgs = {
-            inherit codex-cli-nix llm-agents janestreet-agent-skills katl;
+            inherit
+              codex-cli-nix
+              llm-agents
+              janestreet-agent-skills
+              katl
+              ;
           };
         };
       };
