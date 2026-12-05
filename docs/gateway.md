@@ -491,7 +491,7 @@ keepalived process can also be in BACKUP or FAULT.
 | Addresses/routes/DHCP in `.network` files | networkd reload and affected-link reconfiguration; consumers are not restarted |
 | `.netdev` / `.link` changes | pinned NixOS may restart networkd; some changes still need explicit recreation/replug |
 | keepalived configuration | SIGHUP reload |
-| keepalived unit or package | restarts once after activation. The primary waits for both VIPs if it can route. |
+| Primary keepalived unit or package | restarts once after activation. The deploy waits for both VIPs if the primary can route. |
 | FRR package | reloads. The new binary runs at the next restart or reboot. |
 | Kernel/bootloader/early hardware changes | take effect at the next planned boot |
 
@@ -615,7 +615,7 @@ an outage for its initial OS replacement and eventual kernel maintenance.
 - IPv4 PIM is passive on Trusted, IoT and ROON. IPv6 PIM is passive on Trusted
   and IoT. FRR remains the IGMP and MLD querier on those networks without
   sending PIM control traffic.
-- The pinned kernel is 6.18.64, newer than the 6.18.56 fix for
+- The pinned 6.18 kernel includes the 6.18.56 fix for
   [CVE-2026-98432](https://kernel.googlesource.com/pub/scm/linux/security/vulns/+/refs/heads/master/cve/published/2026/CVE-2026-98432.mbox).
   VyOS's temporary IPv4-options mitigation is therefore unnecessary here.
 - Driver defaults replace the old offload/ring-buffer/sysctl performance tuning;
@@ -734,9 +734,9 @@ generation over SSH and back, as deploy-rs and its magic rollback do, and checks
 that administration through Trusted and `rescue0`, an open SSH session, both
 VIPs and the WAN lease survive a routine switch. The check also covers the
 keepalived restart on a package change and DHCP when a VLAN is added or removed.
-One run on 2026-12-05 measured a 4.2-second longest gap between Trusted WAN ping
-replies during the package-change restart. The fabric fixture uses a real LACP
-bond and gives the standby a path independent of that bond. Verify ISP negotiation,
+The integrated run on 2026-12-05 measured a 3.9-second longest gap between
+Trusted WAN ping replies during the package-change restart. The fabric fixture
+uses a real LACP bond and gives the standby a separate path. Verify ISP negotiation,
 physical switch compatibility and migrated application data during cutover.
 
 ## Staged UniFi OS Server

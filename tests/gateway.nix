@@ -73,9 +73,10 @@ pkgs.testers.runNixOSTest {
     import json
     start_all()
     links.wait_for_unit("systemd-networkd.service")
-    links.wait_for_unit("gateway-cake.service")
+    # udev can enqueue the device-triggered unit after networkd starts.
+    links.wait_until_succeeds("systemctl is-active gateway-cake.service", timeout=30)
     links.wait_until_succeeds("ip link show wg01", timeout=30)
-    links.succeed("ip -d link show bond0.3001 | grep 'id 3001'")
+    links.wait_until_succeeds("ip -d link show bond0.3001 | grep 'id 3001'", timeout=30)
     # ROON is IPv4-only, unlike IoT on the same bond.
     links.wait_until_succeeds("ip -4 addr show dev bond0.60 | grep 10.1.4.1/24", timeout=30)
     links.wait_until_succeeds("ip -6 addr show dev bond0.40 | grep fe80::", timeout=30)

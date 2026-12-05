@@ -24,11 +24,15 @@ let
   );
   configFile = "keepalived/keepalived.conf";
   renderedConfig = builtins.appendContext storePath (builtins.getContext execStart);
+  inherit (config.systemd.services.keepalived) reloadIfChanged;
 in
 {
   environment.etc.${configFile}.source = renderedConfig;
   systemd.services.keepalived = {
-    reloadTriggers = [ renderedConfig ];
+    # The standby already reloads on any unit change. The primary reloads
+    # only for configuration changes and restarts for other unit changes.
+    restartTriggers = lib.optional reloadIfChanged renderedConfig;
+    reloadTriggers = lib.optional (!reloadIfChanged) renderedConfig;
     serviceConfig.ExecStart = lib.mkForce (
       builtins.replaceStrings [ storePath ] [ "/etc/${configFile}" ] execStart
     );

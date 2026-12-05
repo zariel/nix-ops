@@ -64,12 +64,17 @@ assert invocation_ids(gateway, stable) == before, (before, invocation_ids(gatewa
 # T3: WAN outage. The link goes down for 30 s and comes back without restarting the units that bind to wan0.
 wan_units = ["gateway-cake.service", "gateway-wan.service", "link-configured@wan0.service"]
 wan_before = invocation_ids(gateway, wan_units)
+core_routes = "ip -4 route show default proto bgp"
+core_next_hop = "via 10.254.0.0 dev core"
+wait_output(lan, core_routes, lambda output: core_next_hop in output, timeout=60)
 set_link(gateway, "wanhp", False)
 gateway.wait_until_succeeds("ip -o link show wan0 | grep -F NO-CARRIER", timeout=30)
 gateway.sleep(30)
+wait_output(lan, core_routes, lambda output: core_next_hop not in output, timeout=30)
 set_link(gateway, "wanhp", True)
 gateway.wait_until_succeeds("! ip -o link show wan0 | grep -F NO-CARRIER", timeout=60)
 gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'", timeout=30)
+wait_output(lan, core_routes, lambda output: core_next_hop in output, timeout=60)
 assert invocation_ids(gateway, stable) == before, (before, invocation_ids(gateway, stable))
 assert invocation_ids(gateway, wan_units) == wan_before, (wan_before, invocation_ids(gateway, wan_units))
 keepalived_during_outage = journal_since(gateway, "keepalived", keepalived_cursor)
