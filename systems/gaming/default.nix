@@ -11,7 +11,6 @@
 }:
 
 let
-  network = import ../../lib/network.nix;
   gamemodeSteamCompat = import ./pkgs/gamemode-steam-compat.nix { inherit pkgs; };
   protonGeBin10 = pkgs.callPackage ./pkgs/proton-ge-bin-10.nix { };
   toml = pkgs.formats.toml { };
@@ -20,6 +19,8 @@ in
   imports = [
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
+    ./disk-config.nix
+    ./network.nix
   ];
 
   # Bootloader.
@@ -143,67 +144,10 @@ in
   networking.hostName = "gaming"; # Define your hostname.
 
   networking.firewall.enable = false;
-  networking.nameservers = [ network.dnsVip ];
-  networking.search = [ "cbannister.casa" ];
 
-  # Enable networking
-  networking.networkmanager.enable = false;
-  networking.useDHCP = false;
-  services.resolved.enable = true;
   services.timesyncd = {
     enable = true;
     servers = [ "10.254.254.1" ];
-  };
-  systemd.network = {
-    enable = true;
-    links = {
-      "10-enp6s0" = {
-        matchConfig.OriginalName = "enp6s0";
-        linkConfig.WakeOnLan = "off";
-      };
-      "10-enp7s0f0np0" = {
-        matchConfig.OriginalName = "enp7s0f0np0";
-        linkConfig.WakeOnLan = "off";
-      };
-      "10-enp7s0f1np1" = {
-        matchConfig.OriginalName = "enp7s0f1np1";
-        linkConfig.WakeOnLan = "off";
-      };
-    };
-    netdevs."10-bond0" = {
-      netdevConfig = {
-        Name = "bond0";
-        Kind = "bond";
-      };
-      bondConfig = {
-        Mode = "active-backup";
-        PrimaryReselectPolicy = "always";
-        MIIMonitorSec = "1s";
-      };
-    };
-    networks."10-bond0" = {
-      matchConfig.Name = "bond0";
-      networkConfig.DHCP = "no";
-      address = [ "10.1.2.16/24" ];
-      gateway = [ "10.1.2.1" ];
-      dns = [ network.dnsVip ];
-      domains = [ "cbannister.casa" ];
-    };
-    networks."10-enp7s0f0np0" = {
-      matchConfig.Name = "enp7s0f0np0";
-      networkConfig = {
-        Bond = "bond0";
-        DHCP = "no";
-        PrimarySlave = true;
-      };
-    };
-    networks."10-enp6s0" = {
-      matchConfig.Name = "enp6s0";
-      networkConfig = {
-        Bond = "bond0";
-        DHCP = "no";
-      };
-    };
   };
 
   # Set your time zone.
@@ -238,16 +182,7 @@ in
 
   services.fstrim.enable = true;
 
-  # Hibernate needs persistent swap; zram is useful for runtime pressure but
-  # cannot store a suspend-to-disk image after power-off.
-  swapDevices = [
-    {
-      device = "/var/lib/swapfile";
-      size = 64 * 1024;
-      priority = 10;
-      discardPolicy = "both";
-    }
-  ];
+  # disk-config.nix provides the disk-backed swapfile that hibernation needs.
   zramSwap = {
     enable = true;
     algorithm = "zstd";
@@ -354,7 +289,8 @@ in
   users.groups = {
     apps.gid = 568;
     shared.gid = 3005;
-    steam = { };
+    # The Steam library archive stores numeric group IDs and ACLs.
+    steam.gid = 982;
   };
   users.users.chris = {
     isNormalUser = true;
@@ -516,6 +452,7 @@ in
     shared-mime-info
     nvme-cli
     smartmontools
+    config.boot.kernelPackages.cpupower
     config.boot.kernelPackages.turbostat
     caligula
     mstflint

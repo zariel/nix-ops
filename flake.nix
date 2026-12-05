@@ -1,6 +1,7 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    nixpkgs-discord.url = "github:NixOS/nixpkgs/7bdf9f80aae7d213a657a1ff4601c12a9c57a143";
 
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -42,6 +43,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    katl = {
+      url = "github:katl-dev/katl";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -57,6 +63,7 @@
     {
       self,
       nixpkgs,
+      nixpkgs-discord,
       home-manager,
       deploy-rs,
       disko,
@@ -65,6 +72,7 @@
       janestreet-agent-skills,
       treefmt-nix,
       catppuccin,
+      katl,
       sops-nix,
       proton-cachy,
       ...
@@ -131,7 +139,7 @@
             ];
           };
           extraSpecialArgs = {
-            inherit codex-cli-nix llm-agents janestreet-agent-skills;
+            inherit codex-cli-nix llm-agents janestreet-agent-skills katl;
           };
         };
       };
@@ -150,6 +158,15 @@
         }
         // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
           gateway-installer = self.nixosConfigurations.gateway-installer.config.system.build.isoImage;
+        }
+        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          gaming-installer-iso = self.nixosConfigurations.gaming-installer.config.system.build.isoImage;
+          gaming-reinstall-prepare =
+            (import ./systems/gaming/reinstall/scripts.nix { inherit pkgs; }).prepare
+              {
+                gaming = self.nixosConfigurations.gaming;
+                sourceRev = self.rev or self.dirtyRev or "unknown";
+              };
         }
       );
 
@@ -203,14 +220,25 @@
             disko.nixosModules.disko
           ];
         };
+        katl-test = mkSystem {
+          name = "katl-test";
+          extraModules = [ disko.nixosModules.disko ];
+        };
         gaming = mkSystem {
           name = "gaming";
           specialArgs = { inherit proton-cachy; };
           extraModules = [
+            disko.nixosModules.disko
             catppuccin.nixosModules.catppuccin
             home-manager.nixosModules.home-manager
             (mkHome ./systems/gaming/home)
+            { home-manager.extraSpecialArgs = { inherit nixpkgs-discord; }; }
           ];
+        };
+        # Boots the gaming PC to back it up and reinstall it; see systems/gaming/REINSTALL.md.
+        gaming-installer = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          modules = [ ./systems/gaming/reinstall/installer.nix ];
         };
       };
 

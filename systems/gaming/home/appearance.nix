@@ -51,6 +51,7 @@
     systemd.enable = true;
     settings = {
       theme = "Catppuccin Mocha";
+      copy-on-select = "both";
       shell-integration-features = [
         "ssh-env"
       ];
