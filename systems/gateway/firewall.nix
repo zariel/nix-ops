@@ -79,9 +79,10 @@ let
           + "jump ${flow.chain}"
         )
     ) flows;
-  dhcpInterfaces =
-    lib.mapAttrsToList (_: subnet: "bond0.${toString subnet.id}")
-      (import ../../roles/dhcp-dns/settings.nix { inherit lib; }).networks;
+  # Only the LAN VLANs that Kea serves may receive DHCPv4 requests.
+  dhcpInterfaces = lib.filter (lib.hasPrefix "bond0.") (
+    config.services.kea.dhcp4.settings.interfaces-config.interfaces or [ ]
+  );
   # Shared by the units that load the packet filter.
   filterUnitSandbox = (import ./sandbox.nix) // {
     CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
@@ -119,7 +120,9 @@ let
           iifname "bond0.3001" ip saddr 10.254.0.1 tcp dport 179 accept
           iifname "bond0.10" ip saddr { ${lib.concatStringsSep ", " policy.katlPeers} } tcp dport 179 accept
           iifname { "bond0.10", "bond0.20" } meta l4proto 112 accept
-          iifname ${interfaces dhcpInterfaces} udp dport 67 accept
+          ${lib.optionalString (
+            dhcpInterfaces != [ ]
+          ) "iifname ${interfaces dhcpInterfaces} udp dport 67 accept"}
         }
         chain forward {
           type filter hook forward priority filter; policy drop;
@@ -329,7 +332,9 @@ in
             # DHCP replies and router advertisements bypass per-zone output rules.
             oifname "wan0" meta nfproto ipv4 udp sport 68 udp dport 67 accept
             oifname "wan0" meta nfproto ipv6 udp sport 546 udp dport 547 accept
-            oifname { "bond0.10", "bond0.20", "bond0.30", "bond0.40", "bond0.60", "bond0.100" } udp sport 67 udp dport 68 accept
+            ${lib.optionalString (
+              dhcpInterfaces != [ ]
+            ) "oifname ${interfaces dhcpInterfaces} udp sport 67 udp dport 68 accept"}
             oifname { "bond0.20", "bond0.40" } meta l4proto ipv6-icmp accept
             # Kernel log collector is routed through transit, not the servers VLAN.
             oifname "bond0.3001" ip daddr 10.45.0.2 tcp dport 6001 accept

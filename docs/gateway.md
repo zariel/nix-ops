@@ -8,25 +8,26 @@ Selected live addresses and firewall rules were verified over SSH on 2026-11-14.
 The live configuration takes precedence when preparing cutover.
 No installation or activation is performed by adding this host.
 
-The persistent Jujutsu workspace is `/home/chris/nix-ops-gateway` (`gateway`).
-Run gateway development and validation commands there; the default workspace
-remains on `main`.
+Run gateway development and validation commands in the intended `nixos-gateway`
+workspace. Use `jj status` and `jj log -r '@ | nixos-gateway'` to confirm its
+base before building.
 
 The NixOS replacement retains VyOS's VRRP identities for Trusted and Servers.
 Trusted keeps permanent `10.1.2.5/32`, floating `10.1.2.1/24`, backup peer
 `10.1.2.6` and VRID 20. Servers keeps permanent `10.1.1.5/32`, floating
 `10.1.1.1/24`, backup peer `10.1.1.6` and VRID 10. Both run at priority 200 and
-reclaim their VIP from the backup 180 seconds after keepalived starts, because
+preempt the standby as soon as the primary can route, because
 trusted-backup has no WAN. The two instances form the keepalived sync group
 `GATEWAY`, so the VIPs always move together and conntrack never sees one
 direction of a flow through each gateway. FRR originates each /24 only while
 its VIP is present. Stop VyOS before starting the NixOS primary on the shared
-network; they must not run with the same node addresses.
+network. The two gateways share router addresses and the NixOS VLANs skip
+IPv6 duplicate address detection, so shut VyOS down fully before booting NixOS.
 
 Keepalived holds a VIP only while the gateway can route. Both VRRP instances track
-`gateway_can_route`, which passes only when the packet filter holds `policy_loaded`,
-IPv4 forwarding is on for `bond0.10` and `bond0.20`, and IPv6 forwarding is on
-globally. Its `init_fail` setting keeps a newly started instance in FAULT until the
+`gateway_can_route`. It checks the kernel's `policy_loaded` counter and forwarding
+state, carrier and configuration on `bond0.3001`, and the BGP session to the
+core. Its `init_fail` setting keeps a newly started instance in FAULT until the
 script has passed, so a gateway that cannot route hands both VIPs to the backup.
 WAN state is not a condition, because the backup has no WAN either.
 
@@ -67,8 +68,9 @@ JSON configuration and manages the service and state directory. Reservations
 remain scoped to their subnet, and client classes select PXE boot files and
 UniFi discovery options. No SQL database or HTTP control API is enabled.
 `services.atftpd` serves the boot assets from `/var/lib/tftpboot`.
-Kea waits for its six LAN interfaces through their `link-configured@` units; it does
-not wait for the WAN or unused ports.
+Kea waits for the configured DHCP interfaces through their `link-configured@`
+units. If networkd recreates one of those VLANs, the link unit queues a reload
+so Kea can reopen its sockets on the new device.
 
 `link-configured@<interface>` units report that networkd has configured an interface.
 They are not bound to networkd, so a networkd restart leaves them and their consumers
@@ -90,10 +92,11 @@ report the interfaces that networkd has configured. The upstream `boot-complete.
 is the only target involved, and it marks a boot as good.
 
 `gateway-boot-ready.service` is required by and ordered before `boot-complete.target`.
-Every 2 seconds, for up to ten minutes, it checks `/etc/keepalived/gateway-can-route`
-and that systemd-networkd, sshd, keepalived, frr, kea-dhcp4-server and
-`link-configured@lo` are active. It keeps waiting while those units retry, and it fails
-only when they are not all ready after ten minutes.
+Every 2 seconds, for up to ten minutes, it checks
+`/etc/keepalived/gateway-routing-state` and that systemd-networkd, sshd,
+keepalived, frr, kea-dhcp4-server and `link-configured@lo` are active. It
+counts a boot as good even before the BGP session or LAN carrier is available.
+It rejects keepalived script execution errors and waits while units retry.
 
 `gateway-lifecycle-lint` is an evaluation-time check, and its assertions fail the build.
 Units must not `Requires=`, `BindsTo=`, `PartOf=`, `Requisite=` or `Upholds=`
@@ -108,10 +111,14 @@ Units that `Wants=` or `Requires=` sops-install-secrets also set no start limit,
 broken secret leaves them retrying rather than failed. bind, kea-dhcp-ddns-server and
 ddclient are such units, and the lint checks them.
 
-keepalived reads `/etc/keepalived/keepalived.conf` from a stable path, so a SIGHUP
-reload applies a changed configuration. Its script children need `CAP_SETGID` to clear
-their supplementary groups; without it, keepalived would count the script as succeeded,
-and a gateway that cannot route would keep its VIPs.
+Both VRRP peers read `/etc/keepalived/keepalived.conf`, so a SIGHUP reload
+applies a configuration-only change. On the primary, a unit or package
+change restarts keepalived once after activation. `gateway-vrrp-reclaim`
+then checks that a routing-capable primary holds both VIPs. The reclaim and
+boot checks read the same script error patterns from
+`/etc/keepalived/script-error-patterns`. A disabled track script blocks those
+checks. The primary's keepalived package also counts a script that fails to
+execute as a failed check at runtime.
 
 ## Host service addresses
 
@@ -477,13 +484,15 @@ keepalived process can also be in BACKUP or FAULT.
 
 | Change | Activation behaviour |
 | --- | --- |
-| DHCP reservations/pools/options/PXE settings | Kea reload (SIGHUP); file-backed leases persist and existing client leases remain valid. A Kea package change restarts Kea |
+| DHCP reservations, pools, options and PXE settings | Kea applies the configuration through its Unix control socket and returns the outcome to systemd. File-backed leases persist. |
+| DHCP interfaces or Kea package | Kea restarts. It starts after networkd configures the links it serves. |
 | Firewall/NAT | atomic nftables reload; existing conntrack entries persist |
 | BGP policy/static routes | FRR integrated-config reload; affected peers/routes may reconverge |
 | Addresses/routes/DHCP in `.network` files | networkd reload and affected-link reconfiguration; consumers are not restarted |
 | `.netdev` / `.link` changes | pinned NixOS may restart networkd; some changes still need explicit recreation/replug |
 | keepalived configuration | SIGHUP reload |
-| keepalived or FRR package | reload; the new binary runs only after the next restart or reboot |
+| keepalived unit or package | restarts once after activation. The primary waits for both VIPs if it can route. |
+| FRR package | reloads. The new binary runs at the next restart or reboot. |
 | Kernel/bootloader/early hardware changes | take effect at the next planned boot |
 
 Before each `switch-to-configuration`, `gateway-ruleset-check` loads the new
@@ -491,6 +500,12 @@ generation's ruleset and guard into the running kernel with `nft --check`. The
 build-time check runs in an in-process kernel and cannot see what the running kernel
 rejects, so this check uses the running kernel. A failing check stops the switch before
 anything is activated. `NIXOS_NO_CHECK=1` skips it.
+
+The keepalived and Kea pre-switch checks validate the candidate files using
+the candidate packages. The Kea check removes interface references from
+its temporary copy because networkd creates new VLANs after activation.
+Configuration-only Kea reloads use the complete file and fail the switch
+if the running daemon rejects it.
 
 A configuration reload works under the hardened FRR unit because `LogsDirectory=frr`
 gives `frr-reload.py` a directory for its log. Without that directory, every reload
@@ -597,9 +612,9 @@ an outage for its initial OS replacement and eventual kernel maintenance.
 - Node exporter listens only on `10.5.0.11`. Routed pod access includes PDU
   and IPMI HTTPS certificate uploads, UniFi controller HTTPS at `10.1.0.23` and
   the existing Proxmox management ports.
-- IPv4 PIM is passive on trusted, IoT and ROON, matching VyOS: FRR remains the IGMP
-  querier without PIM neighbor discovery. There are no PIM neighbors, and the
-  output policy does not permit PIM control traffic in any case.
+- IPv4 PIM is passive on Trusted, IoT and ROON. IPv6 PIM is passive on Trusted
+  and IoT. FRR remains the IGMP and MLD querier on those networks without
+  sending PIM control traffic.
 - The pinned kernel is 6.18.64, newer than the 6.18.56 fix for
   [CVE-2026-98432](https://kernel.googlesource.com/pub/scm/linux/security/vulns/+/refs/heads/master/cve/published/2026/CVE-2026-98432.mbox).
   VyOS's temporary IPv4-options mitigation is therefore unnecessary here.
@@ -656,8 +671,11 @@ carries the complete gateway system closure, because a failed gateway leaves
 the network without the WAN a binary cache needs. On 2026-11-22 an installer
 could not be built during a gateway outage for exactly that reason. Rebuild
 and rewrite the USB stick after each gateway change that should be installable.
-It accepts the operator's SSH key as root and has consoles on tty0 (PiKVM) and
-COM1 at 115200 (Avocent port 2). After partitioning and mounting the new root
+It accepts the operator's SSH key as root over `rescue0` at `10.1.254.50/24`
+and provides `zstd`, `pv` and `partclone` for imaging. Consoles are available
+on tty0 (PiKVM) and COM1 at 115200 (Avocent port 2). Before erasing the
+VyOS disk, record its EFI entries with `efibootmgr -v` and verify the image
+backup. After partitioning and mounting the new root
 at `/mnt` and its ESP at `/mnt/boot`, `install-gateway` runs `nixos-install`
 with the embedded system, which needs no network.
 
@@ -697,10 +715,14 @@ Before the first NixOS boot:
    Import active leases into Kea's memfile format with the configured subnet
    IDs (10 servers, 20 trusted, 30 guest, 40 IoT, 60 ROON, 100 management), or temporarily
    reserve their addresses. Do not copy an ISC or dnsmasq lease file into Kea.
-   Back up and retain `/var/lib/kea` across subsequent NixOS deployments.
+   The memfile is `/var/lib/kea/dhcp4.leases`. Stage a converted file for the
+   `kea` service account before the first boot. Back up and retain
+   `/var/lib/kea` across subsequent NixOS deployments.
    There must be only one authoritative DHCP server during cutover.
 
-At cutover, verify LACP members, VLAN MTUs, WAN lease/default routes, IPv6 PD,
+After the first boot, verify the applied Intel microcode in `journalctl -k -b`
+and the hardware watchdog with `wdctl` and `systemctl show -p RuntimeWatchdogUSec`.
+Then verify LACP members, VLAN MTUs, WAN lease/default routes, IPv6 PD,
 all four BGP peers, learned DNS/service routes, DHCP renewals in each VLAN,
 BIOS/UEFI/iPXE boot, WireGuard, UniFi adoption, mDNS/Thread, Roon discovery from
 Trusted clients, blocked public Roon ARC access,
@@ -710,8 +732,12 @@ isolation and BGP route installation/withdrawal through an independent peer's
 kernel routing table. `gateway-deploy` switches the running system to a new
 generation over SSH and back, as deploy-rs and its magic rollback do, and checks
 that administration through Trusted and `rescue0`, an open SSH session, both
-VIPs and the WAN lease survive, with keepalived reloaded rather than restarted. They cannot prove ISP negotiation, switch LACP compatibility
-or migrated application data.
+VIPs and the WAN lease survive a routine switch. The check also covers the
+keepalived restart on a package change and DHCP when a VLAN is added or removed.
+One run on 2026-12-05 measured a 4.2-second longest gap between Trusted WAN ping
+replies during the package-change restart. The fabric fixture uses a real LACP
+bond and gives the standby a path independent of that bond. Verify ISP negotiation,
+physical switch compatibility and migrated application data during cutover.
 
 ## Staged UniFi OS Server
 

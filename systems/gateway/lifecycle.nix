@@ -106,8 +106,7 @@ in
         wantedBy = [ (device interface) ];
         # Kea's existing packet socket uses the old ifindex after recreation.
         # Queue a reload without waiting for a unit ordered after this one.
-        serviceConfig.ExecStartPost = lib.mkIf (lib.elem interface dhcpInterfaces)
-          "${systemctl} --no-block try-reload-or-restart kea-dhcp4-server.service";
+        serviceConfig.ExecStartPost = lib.mkIf (lib.elem interface dhcpInterfaces) "${systemctl} --no-block try-reload-or-restart kea-dhcp4-server.service";
       }
     ) linkInterfaces
   );

@@ -186,6 +186,16 @@ assert active(reflector), reflector
 gateway.succeed("ip link delete bond0.1101")
 gateway.wait_until_succeeds(f"! systemctl is-active {reflector}", timeout=30)
 
+# A missing device can time out the start job before netflector runs. Its
+# device-triggered start must recover even after that dependency failure.
+missing_device = "sys-subsystem-net-devices-bond0.1101.device"
+override_unit(gateway, missing_device, "[Unit]\nJobTimeoutSec=3s\n", {"JobTimeoutUSec": "3s"})
+try:
+    gateway.fail(f"timeout --preserve-status 15 systemctl start {reflector}")
+    gateway.succeed(f"journalctl -b -u {reflector} --no-pager | grep -F \"failed with result 'dependency'\"")
+finally:
+    gateway.succeed(f"rm -rf /run/systemd/system.control/{missing_device}.d; systemctl daemon-reload")
+
 gateway.succeed("networkctl reconfigure bond0")
 gateway.wait_until_succeeds("ip link show bond0.1101", timeout=60)
 gateway.wait_until_succeeds(f"systemctl is-active {reflector}", timeout=60)
@@ -203,8 +213,8 @@ gateway.wait_until_succeeds("! tc qdisc show dev wan0 | grep -F 'qdisc ingress'"
 lan.wait_until_succeeds("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'", timeout=60)
 
 gateway.succeed("systemctl restart systemd-networkd")
-gateway.wait_for_unit(cake)
-gateway.succeed("ip link show ifb0")
+gateway.wait_until_succeeds("ip link show ifb0", timeout=60)
+gateway.wait_until_succeeds(f"systemctl is-active {cake}", timeout=60)
 gateway.succeed("tc filter show dev wan0 parent ffff: | grep -F mirred")
 assert invocation_ids(gateway, [cake]) != cake_before
 
@@ -220,7 +230,7 @@ kea = "kea-dhcp4-server.service"
 kea_before = invocation_ids(gateway, [kea])
 old_ifindex = gateway.succeed("cat /sys/class/net/bond0.30/ifindex")
 gateway.succeed("ip link delete bond0.30; networkctl reconfigure bond0")
-gateway.wait_for_unit("link-configured@bond0.30.service")
+gateway.wait_until_succeeds("systemctl is-active link-configured@bond0.30.service", timeout=60)
 assert gateway.succeed("cat /sys/class/net/bond0.30/ifindex") != old_ifindex
 lan.succeed(guest_dhcp)
 assert invocation_ids(gateway, [kea]) == kea_before

@@ -177,7 +177,10 @@ in
       environment.etc."gateway-build.nix".source = build;
     };
     lan = { config, lib, ... }: {
-      virtualisation.vlans = [ 1 4 ];
+      virtualisation.vlans = [
+        1
+        4
+      ];
       # The LACP partner needs the same speed and duplex as the gateway's port to aggregate it.
       virtualisation.qemu.options = [
         "-global virtio-net-pci.speed=10000"
