@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
   apply = pkgs.writeShellScript "gateway-cake" ''
     set -eu
@@ -8,6 +8,11 @@ let
     $tc qdisc replace dev ifb0 root cake bandwidth 900mbit dual-dsthost nat ingress rtt 20ms
     $tc qdisc replace dev wan0 handle ffff: ingress
     $tc filter replace dev wan0 parent ffff: protocol all pref 10 matchall action mirred egress redirect dev ifb0
+  '';
+  stop = pkgs.writeShellScript "gateway-cake-stop" ''
+    # The redirect can outlive ifb0. Removing the ingress qdisc also removes
+    # its filters, so ingress passes unshaped until the device comes back.
+    ${lib.getExe' pkgs.iproute2 "tc"} qdisc del dev wan0 ingress 2>/dev/null || true
   '';
 in
 {
@@ -45,6 +50,7 @@ in
       RestartMaxDelaySec = "30s";
       ExecStart = apply;
       ExecReload = apply;
+      ExecStopPost = stop;
     };
   };
 }

@@ -193,4 +193,19 @@ reflector_after = invocation_ids(gateway, [reflector])[reflector]
 assert reflector_after != reflector_before, f"{reflector} kept InvocationID {reflector_before} across the bond0.1101 flap"
 assert invocation_ids(gateway, flap_consumers) == flap_consumer_ids, (flap_consumer_ids, invocation_ids(gateway, flap_consumers))
 
+# T17: Removing ifb0 must leave WAN ingress unshaped and usable until networkd recreates it.
+cake = "gateway-cake.service"
+cake_before = invocation_ids(gateway, [cake])
+gateway.succeed("tc filter show dev wan0 parent ffff: | grep -F mirred")
+gateway.succeed("ip link delete ifb0")
+gateway.wait_until_succeeds(f"! systemctl is-active {cake}", timeout=30)
+gateway.wait_until_succeeds("! tc qdisc show dev wan0 | grep -F 'qdisc ingress'", timeout=30)
+lan.wait_until_succeeds("ip netns exec trusted timeout 3 bash -c 'echo > /dev/tcp/198.18.0.1/443'", timeout=60)
+
+gateway.succeed("systemctl restart systemd-networkd")
+gateway.wait_for_unit(cake)
+gateway.succeed("ip link show ifb0")
+gateway.succeed("tc filter show dev wan0 parent ffff: | grep -F mirred")
+assert invocation_ids(gateway, [cake]) != cake_before
+
 assert_no_hot_restarts(gateway)
