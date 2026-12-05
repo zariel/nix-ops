@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  options,
   pkgs,
   ...
 }:
@@ -45,28 +44,6 @@ let
       '';
     };
 
-  # The nixpkgs module renders its configuration into a store file and names it
-  # after `-f` in its ExecStart. Reusing that file keeps the rendered text owned
-  # by the module instead of copying it here.
-  moduleKeepalivedUnit =
-    (lib.findFirst
-      (
-        definition:
-        lib.hasSuffix "services/networking/keepalived/default.nix" (toString definition.file)
-        && builtins.isAttrs definition.value
-        && definition.value ? keepalived
-      )
-      (throw "nixpkgs keepalived module definition not found")
-      options.systemd.services.definitionsWithLocations
-    ).value.keepalived;
-  moduleExecStart = moduleKeepalivedUnit.serviceConfig.ExecStart;
-  moduleConfPlain = builtins.head (
-    builtins.match ".* -f ([^ ]+) .*" (builtins.unsafeDiscardStringContext moduleExecStart)
-  );
-  # The context is returned to the plain path so the file stays a build
-  # dependency of the system, even though the unit now names /etc instead.
-  moduleConf = builtins.appendContext moduleConfPlain (builtins.getContext moduleExecStart);
-  etcConfPath = "/etc/keepalived/keepalived.conf";
   # Exact keepalived messages that mean a check script could not run. A check that cannot run counts as
   # passed, so gateway-vrrp-reclaim, gateway-boot-ready and the tests all read this one list.
   scriptErrorPatterns = [
@@ -78,6 +55,8 @@ let
   ];
 in
 {
+  imports = [ ../../roles/keepalived-reload.nix ];
+
   services.keepalived = {
     enable = true;
     # keepalived exits 0 when a script cannot run, which counts as a passed check;
@@ -168,23 +147,12 @@ in
       '';
     };
 
-    # keepalived reads the module's rendered file from a stable path, so a
-    # SIGHUP reload picks up configuration changes.
-    "keepalived/keepalived.conf".source = moduleConf;
-
     # One fixed string per line, read by gateway-vrrp-reclaim, gateway-boot-ready and the gateway tests.
     "keepalived/script-error-patterns" = {
       mode = "0644";
       text = lib.concatStringsSep "\n" scriptErrorPatterns + "\n";
     };
   };
-
-  # The build cannot run keepalived against the gateway's check script and VRRP
-  # state, so this checks the new configuration with the new keepalived before
-  # anything is activated.
-  system.preSwitchChecks.gateway-keepalived = ''
-    ${config.services.keepalived.package}/bin/keepalived --config-test -f "$1/etc/keepalived/keepalived.conf"
-  '';
 
   # keepalived is started by multi-user.target. Its ordering waits for the
   # links, so the module's boot-delay timer is not needed.
@@ -201,17 +169,12 @@ in
     # A configuration-only change reloads keepalived (SIGHUP); any other unit
     # change restarts it, which drops both VIPs until they are preempted back.
     # gateway-vrrp-reclaim makes that VIP hand-back a deploy check.
-    reloadTriggers = [ moduleConf ];
     # A unit change becomes one restart after activation, instead of a stop before activation and a
     # start afterwards, which would leave the gateway without VIPs for the whole activation.
     stopIfChanged = false;
     # The module's Restart and RestartSec are restated with the backoff policy.
     startLimitIntervalSec = 0;
     serviceConfig = {
-      # Reads the stable path so that a HUP reload applies a changed config.
-      ExecStart = lib.mkForce (
-        builtins.replaceStrings [ moduleConfPlain ] [ etcConfPath ] moduleExecStart
-      );
       Restart = "always";
       RestartSec = "1s";
       RestartSteps = 5;
@@ -230,7 +193,7 @@ in
     # Re-runs the check after any activation that changed keepalived's unit or
     # configuration.
     restartTriggers = [
-      moduleConf
+      config.environment.etc."keepalived/keepalived.conf".source
       config.systemd.units."keepalived.service".text
     ];
     restartIfChanged = true;

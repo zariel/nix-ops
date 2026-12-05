@@ -3,6 +3,8 @@ let
   network = import ../../lib/network.nix;
 in
 {
+  imports = [ ../../roles/keepalived-reload.nix ];
+
   boot.kernel.sysctl = {
     "net.ipv4.ip_forward" = 1;
     "net.ipv4.conf.all.send_redirects" = 0;
