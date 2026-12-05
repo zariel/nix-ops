@@ -225,4 +225,5 @@ assert gateway.succeed("cat /sys/class/net/bond0.30/ifindex") != old_ifindex
 lan.succeed(guest_dhcp)
 assert invocation_ids(gateway, [kea]) == kea_before
 
-assert_no_hot_restarts(gateway)
+# The crash-burst test deliberately sets RestartSec=0 for these units.
+assert_no_hot_restarts(gateway, fast_restart_units=crash_units)

@@ -226,23 +226,34 @@ def trusted_probe_via_gateway_node(lan: QemuMachine, port: int = 443, target: st
     return status == 0
 
 
-def assert_no_hot_restarts(m: QemuMachine, allowed: Collection[str] = ()) -> None:
-    # Guarantees no unit hit its start limit and no unit outside allowed was restarted on a client's request.
-    # Counts restarts requested by another unit, logged as "Scheduled restart job immediately on client request". A unit
-    # waiting out its restart delay is restarted at once when another unit requests it, so each name in allowed needs its
-    # reason at the call site. A self-driven restart loop logs "Scheduled restart job, restart counter is at N" instead,
-    # and the start limit catches it (units with StartLimitIntervalSec=0 have none).
-    lines = m.succeed("journalctl -b --no-pager").splitlines()
+def assert_no_hot_restarts(m: QemuMachine, fast_restart_units: Collection[str] = ()) -> None:
+    # Check the manager's journal across the boot, including restart counters
+    # that an explicit stop or start may have reset.
+    lines = m.succeed("journalctl -b _PID=1 -o short-monotonic --no-pager").splitlines()
     limited = [line for line in lines if "Failed with result 'start-limit-hit'" in line]
     immediate = [line for line in lines if "Scheduled restart job immediately on client request" in line]
-    # The unit is the last word before the message: "systemd[1]: <unit>: Scheduled restart job ...".
-    unexpected = [
-        line
-        for line in immediate
-        if line.split(": Scheduled restart job immediately on client request")[0].split()[-1] not in allowed
-    ]
+    previous = {}
+    hot = []
+    for line in lines:
+        match = re.search(
+            r"^\[\s*(\d+\.\d+)\].*systemd\[1\]: (\S+): Scheduled restart job, restart counter is at (\d+)",
+            line,
+        )
+        if not match:
+            continue
+        timestamp, unit, counter = match.groups()
+        when, attempt = float(timestamp), int(counter)
+        if unit in previous and unit not in fast_restart_units:
+            before, prior_attempt = previous[unit]
+            # Production retries have at least one second of backoff. Leave
+            # half a second of margin for how the manager timestamps the jobs.
+            if attempt == prior_attempt + 1 and when - before < 0.5:
+                hot.append(line)
+        previous[unit] = when, attempt
+
     assert not limited, "\n".join(limited[:10])
-    assert not unexpected, f"{len(unexpected)} immediate restarts of units not in {sorted(allowed)}, for example:\n" + "\n".join(unexpected[:10])
+    assert not immediate, "\n".join(immediate[:10])
+    assert not hot, "\n".join(hot[:10])
 
 
 def assert_no_keepalived_script_errors(m: QemuMachine) -> None:
