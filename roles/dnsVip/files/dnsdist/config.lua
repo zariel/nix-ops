@@ -169,6 +169,12 @@ addAction({
     '2.168.192.in-addr.arpa'  -- GUEST reverse
 }, PoolAction('bind'))
 
+-- ROCK mounts its music share by the NAS's private DNS name.
+addAction(
+    AndRule({NetmaskGroupRule('10.1.4.10/32'), QNameRule('nas.cbannister.casa.')}),
+    PoolAction('bind')
+)
+
 -- guest, iot and roon straight to cloudflare
 addAction({"192.168.2.0/24", "10.1.3.0/24", "10.1.4.0/24"}, PoolAction("cloudflare"))
 
