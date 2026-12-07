@@ -133,7 +133,7 @@ in
   # ];
 
   sops.secrets.nix-remote-builder-key = {
-    sopsFile = ../../secrets/nix-remote-builder.yaml;
+    sopsFile = ../secrets/nix-remote-builder.yaml;
     key = "nix_remote_builder_private_key";
     path = "/var/lib/nix-remote-builder/id_ed25519";
     owner = "root";

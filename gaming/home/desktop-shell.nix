@@ -6,7 +6,7 @@ let
   swayosd = pkgs.swayosd.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ./swayosd-top-right.patch ];
   });
-  gamemodeWaybar = pkgs.callPackage ../../../packages/gamemode-waybar/package.nix { };
+  gamemodeWaybar = pkgs.callPackage ../../packages/gamemode-waybar/package.nix { };
   swayosdStyle = pkgs.writeText "swayosd-style.css" ''
     window#osd {
       border: 1px solid rgba(108, 112, 134, 0.65);

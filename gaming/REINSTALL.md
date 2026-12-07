@@ -29,7 +29,7 @@ cd ~/infra/nix-ops
 jj git fetch
 jj rebase -b gaming-btrfs -d main@origin
 jj new gaming-btrfs
-nix run .#gaming-reinstall-prepare
+nix run ./gaming#gaming-reinstall-prepare
 ```
 
 It ends with `Prepared the reinstall of /nix/store/…-nixos-system-gaming-… (source <commit>)`. It refuses a working copy with changes, because the installed system must match a commit.
@@ -114,7 +114,7 @@ When the new system has run for a while, delete the old backups under `/mnt/bigh
 Rebuild and rewrite the stick when its contents change. The image embeds this runbook, the reinstall command and its runtime dependencies from `reinstall/scripts.nix`, and the installer configuration from `reinstall/installer.nix` and `network.nix`. Changes to pinned packages can also change the image.
 
 ```bash
-nix build .#gaming-installer-iso
+nix build ./gaming#gaming-installer-iso
 sudo dd if="$(echo result/iso/*.iso)" bs=4M conv=fsync status=progress \
   of=/dev/disk/by-id/usb-USB_SanDisk_3.2Gen1_01019a802f2c22b8a03e264832b3e4cf0b596784eb62166d94ee25929e3da5c2752600000000000000000000a8ec12570012760081558107af30e446-0:0
 ```

@@ -79,7 +79,7 @@ in
   system.preSwitchChecks.btrfsRoot = ''
     fstype=$(${pkgs.coreutils}/bin/stat -f -c %T /)
     if [ "$fstype" != btrfs ]; then
-      echo "Refusing to activate: / is $fstype, not the Btrfs layout in disk-config.nix. Reinstall with systems/gaming/REINSTALL.md." >&2
+      echo "Refusing to activate: / is $fstype, not the Btrfs layout in disk-config.nix. Reinstall with gaming/REINSTALL.md." >&2
       exit 1
     fi
   '';

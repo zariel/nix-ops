@@ -25,7 +25,7 @@ in
     "nix-command"
     "flakes"
   ];
-  users.users.root.openssh.authorizedKeys.keys = import ../../../lib/admin-ssh-keys.nix;
+  users.users.root.openssh.authorizedKeys.keys = import ../../lib/admin-ssh-keys.nix;
 
   environment.systemPackages = [ scripts.gaming-reinstall ];
   environment.etc."gaming-reinstall/REINSTALL.md".source = ../REINSTALL.md;

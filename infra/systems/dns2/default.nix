@@ -3,7 +3,7 @@
   imports = [
     ./configuration.nix
     ./hardware.nix
-    ../../roles/dnsVip
+    ../../../roles/dnsVip
   ];
 
   services.dnsVip = {

@@ -1,6 +1,6 @@
 { pkgs, ... }:
 let
-  network = import ../../lib/network.nix;
+  network = import ../../../lib/network.nix;
 in
 {
   boot.kernel.sysctl = {

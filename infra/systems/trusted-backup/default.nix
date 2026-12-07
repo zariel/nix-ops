@@ -6,7 +6,7 @@
   ...
 }:
 let
-  network = import ../../lib/network.nix;
+  network = import ../../../lib/network.nix;
 in
 {
   # pve VM 108: maintenance access to the IPv4 fabric, without DHCP or NAT.
@@ -46,7 +46,7 @@ in
     options = [ "umask=0077" ];
   };
 
-  # Build .#nixosConfigurations.trusted-backup.config.system.build.vmImage,
+  # Build ./infra#nixosConfigurations.trusted-backup.config.system.build.vmImage,
   # then import nixos.qcow2 into a new OVMF VM with Secure Boot disabled.
   # Update the existing VM through deploy-rs node trusted-backup.
   system.build.vmImage = import (modulesPath + "/../lib/make-disk-image.nix") {

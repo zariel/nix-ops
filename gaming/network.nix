@@ -2,7 +2,7 @@
 { ... }:
 
 let
-  network = import ../../lib/network.nix;
+  network = import ../lib/network.nix;
 in
 {
   networking.nameservers = [ network.dnsVip ];

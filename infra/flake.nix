@@ -1,12 +1,6 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    nixpkgs-discord.url = "github:NixOS/nixpkgs/7bdf9f80aae7d213a657a1ff4601c12a9c57a143";
-
-    home-manager = {
-      url = "github:nix-community/home-manager";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
 
     deploy-rs = {
       url = "github:serokell/deploy-rs";
@@ -18,33 +12,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    llm-agents = {
-      url = "github:numtide/llm-agents.nix";
-      # inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    codex-cli-nix = {
-      url = "github:sadjow/codex-cli-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    janestreet-agent-skills = {
-      url = "github:janestreet/agent_skills";
-      flake = false;
-    };
-
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    catppuccin = {
-      url = "github:catppuccin/nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    katl = {
-      url = "github:katl-dev/katl";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -53,28 +22,16 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    proton-cachy = {
-      url = "github:Zariel/proton-cachy.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
     {
       self,
       nixpkgs,
-      nixpkgs-discord,
-      home-manager,
       deploy-rs,
       disko,
-      llm-agents,
-      codex-cli-nix,
-      janestreet-agent-skills,
       treefmt-nix,
-      catppuccin,
-      katl,
       sops-nix,
-      proton-cachy,
       ...
     }:
     let
@@ -88,20 +45,18 @@
         let
           pkgs = import nixpkgs { inherit system; };
         in
-        treefmt-nix.lib.evalModule pkgs ./treefmt.nix
+        treefmt-nix.lib.evalModule pkgs ../treefmt.nix
       );
 
       mkSystem =
         {
           name,
           extraModules ? [ ],
-          specialArgs ? { },
         }:
         nixpkgs.lib.nixosSystem {
-          inherit specialArgs;
           system = "x86_64-linux";
           modules = [
-            ./roles/base
+            ../roles/base
             sops-nix.nixosModules.sops
             ./systems/${name}
           ]
@@ -126,45 +81,9 @@
             autoRollback = true;
           };
         };
-
-      mkHome = hostHome: {
-        home-manager = {
-          useGlobalPkgs = true;
-          useUserPackages = true;
-          users.chris = {
-            imports = [
-              ./homes/chris
-              hostHome
-              catppuccin.homeModules.catppuccin
-            ];
-          };
-          extraSpecialArgs = {
-            inherit codex-cli-nix llm-agents janestreet-agent-skills katl;
-          };
-        };
-      };
     in
     {
       formatter = forAllSystems (system: treefmtEval.${system}.config.build.wrapper);
-
-      packages = forAllSystems (
-        system:
-        let
-          pkgs = import nixpkgs { inherit system; };
-        in
-        nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          gamemode-waybar = pkgs.callPackage ./packages/gamemode-waybar/package.nix { };
-        }
-        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
-          gaming-installer-iso = self.nixosConfigurations.gaming-installer.config.system.build.isoImage;
-          gaming-reinstall-prepare =
-            (import ./systems/gaming/reinstall/scripts.nix { inherit pkgs; }).prepare
-              {
-                gaming = self.nixosConfigurations.gaming;
-                sourceRev = self.rev or self.dirtyRev or "unknown";
-              };
-        }
-      );
 
       devShells = forAllSystems (system: {
         default =
@@ -183,46 +102,30 @@
         trusted-backup = mkSystem { name = "trusted-backup"; };
         dns1 = mkSystem {
           name = "dns1";
-          extraModules = [ ./roles/server ];
+          extraModules = [ ../roles/server ];
         };
         dns2 = mkSystem {
           name = "dns2";
-          extraModules = [ ./roles/server ];
+          extraModules = [ ../roles/server ];
         };
         dns3 = mkSystem {
           name = "dns3";
-          extraModules = [ ./roles/server ];
+          extraModules = [ ../roles/server ];
         };
         builder = mkSystem {
           name = "builder";
-          extraModules = [ ./roles/server ];
+          extraModules = [ ../roles/server ];
         };
         ash = mkSystem {
           name = "ash";
           extraModules = [
-            ./roles/server
+            ../roles/server
             disko.nixosModules.disko
           ];
         };
         katl-test = mkSystem {
           name = "katl-test";
           extraModules = [ disko.nixosModules.disko ];
-        };
-        gaming = mkSystem {
-          name = "gaming";
-          specialArgs = { inherit proton-cachy; };
-          extraModules = [
-            disko.nixosModules.disko
-            catppuccin.nixosModules.catppuccin
-            home-manager.nixosModules.home-manager
-            (mkHome ./systems/gaming/home)
-            { home-manager.extraSpecialArgs = { inherit nixpkgs-discord; }; }
-          ];
-        };
-        # Boots the gaming PC to back it up and reinstall it; see systems/gaming/REINSTALL.md.
-        gaming-installer = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          modules = [ ./systems/gaming/reinstall/installer.nix ];
         };
       };
 
@@ -256,7 +159,7 @@
       checks = forAllSystems (
         system:
         {
-          formatting = treefmtEval.${system}.config.build.check self;
+          formatting = treefmtEval.${system}.config.build.check ../.;
         }
         // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") (
           deploy-rs.lib.x86_64-linux.deployChecks self.deploy

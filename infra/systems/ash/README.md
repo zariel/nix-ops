@@ -15,7 +15,7 @@ roles, including SSH access for `chris` and Vector logging.
    and confirm that `/dev/sda` is the intended install disk.
 3. Reserve `10.1.1.55` outside the DHCP pool and add a DNS record for
    `ash.cbannister.casa`. The guest uses `10.1.1.55/24`, gateway `10.1.1.1`,
-   and the shared DNS VIP from [`lib/network.nix`](../../lib/network.nix).
+   and the shared DNS VIP from [`lib/network.nix`](../../../lib/network.nix).
    The deployment address is `10.1.1.55`.
    The network configuration matches `ens*`, `enp*`,
    and `eth*` interfaces.
@@ -23,14 +23,14 @@ roles, including SSH access for `chris` and Vector logging.
    starting installation:
 
    ```sh
-   nix build .#nixosConfigurations.ash.config.system.build.toplevel --no-link
+   nix build ./infra#nixosConfigurations.ash.config.system.build.toplevel --no-link
    ```
 
 5. Verify the target address and selected disk. **This command erases
    `/dev/sda` on `10.1.1.55`.** Run the installation:
 
    ```sh
-   nix develop --command nixos-anywhere --flake .#ash --target-host root@10.1.1.55 -i ~/.ssh/id_ed25519
+   nix develop ./infra --command nixos-anywhere --flake ./infra#ash --target-host root@10.1.1.55 -i ~/.ssh/id_ed25519
    ```
 
 Disko creates a GPT partition table, a 1 GiB FAT EFI partition at `/boot`, and
@@ -43,7 +43,7 @@ After reboot, verify SSH access as `chris` and deploy subsequent changes with:
 
 ```sh
 ssh chris@10.1.1.55
-nix develop --command deploy .#ash
+nix develop ./infra --command deploy ./infra#ash
 ```
 
 See the [nixos-anywhere quickstart](https://nix-community.github.io/nixos-anywhere/quickstart.html)

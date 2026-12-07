@@ -63,7 +63,7 @@ each VIP with `dig @<vip> gateway.cbannister.casa +short` and
 
 Update client DNS settings and any address-specific firewall rules before
 removing the old address from the list. The fabric forwarding rule in
-`systems/trusted-backup/routing.nix` already permits the private VIP through
+`infra/systems/trusted-backup/routing.nix` already permits the private VIP through
 its `10.0.0.0/8` destination range. Removing an address removes its interface
 assignment, DNS listener, and BGP announcement after deployment.
 
@@ -257,7 +257,7 @@ roles/dnsVip/
         ├── db.unifi                 # Unifi zone
         └── db.*.in-addr.arpa        # Reverse DNS zones
 
-systems/
+infra/systems/
 ├── dns1/default.nix                 # nodeIp: 10.254.53.0
 ├── dns2/default.nix                 # nodeIp: 10.254.53.2
 └── dns3/default.nix                 # nodeIp: 10.254.53.4
@@ -273,7 +273,7 @@ zone for its backend health check.
 Run the DNS VIP integration test with:
 
 ```bash
-nix build .#checks.x86_64-linux.dns-vip
+nix build ./infra#checks.x86_64-linux.dns-vip
 ```
 
 The test boots a DNS node and a BGP peer/client. It checks UDP and TCP queries,

@@ -5,7 +5,7 @@
   ...
 }:
 let
-  network = import ../../lib/network.nix;
+  network = import ../../../lib/network.nix;
   deploymentKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDoKtllnbPNdFQrL0LLsYx6c0mFKdmbmr4bBOIqBqO1c chris@gaming";
 in
 {

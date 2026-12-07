@@ -1,5 +1,5 @@
 # Back up the old gaming system and reinstall it onto Btrfs, from the installer
-# image. See systems/gaming/REINSTALL.md.
+# image. See gaming/REINSTALL.md.
 
 # The ext4 root of the system being replaced.
 old_root_device=/dev/disk/by-uuid/9240c0a4-0281-44ae-98a0-ab520f1b5892

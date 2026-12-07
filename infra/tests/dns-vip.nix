@@ -13,7 +13,7 @@ pkgs.testers.runNixOSTest {
     dns =
       { lib, ... }:
       {
-        imports = [ ../roles/dnsVip ];
+        imports = [ ../../roles/dnsVip ];
 
         networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
           {
