@@ -257,7 +257,7 @@ roles/dnsVip/
         ├── db.unifi                 # Unifi zone
         └── db.*.in-addr.arpa        # Reverse DNS zones
 
-infra/systems/
+dns/systems/
 ├── dns1/default.nix                 # nodeIp: 10.254.53.0
 ├── dns2/default.nix                 # nodeIp: 10.254.53.2
 └── dns3/default.nix                 # nodeIp: 10.254.53.4
@@ -268,12 +268,16 @@ Kubernetes authoritative zones are configured once in
 routes every listed zone to the shared Kubernetes backend and uses the first
 zone for its backend health check.
 
+## Deployment
+
+From the repository root, deploy one DNS node with `nix develop --command deploy ./dns#dns1`.
+
 ## VM test
 
 Run the DNS VIP integration test with:
 
 ```bash
-nix build ./infra#checks.x86_64-linux.dns-vip
+nix build ./dns#checks.x86_64-linux.dns-vip
 ```
 
 The test boots a DNS node and a BGP peer/client. It checks UDP and TCP queries,

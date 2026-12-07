@@ -30,7 +30,7 @@ roles, including SSH access for `chris` and Vector logging.
    `/dev/sda` on `10.1.1.55`.** Run the installation:
 
    ```sh
-   nix develop ./infra --command nixos-anywhere --flake ./infra#ash --target-host root@10.1.1.55 -i ~/.ssh/id_ed25519
+   nix develop --command nixos-anywhere --flake ./infra#ash --target-host root@10.1.1.55 -i ~/.ssh/id_ed25519
    ```
 
 Disko creates a GPT partition table, a 1 GiB FAT EFI partition at `/boot`, and
@@ -43,7 +43,7 @@ After reboot, verify SSH access as `chris` and deploy subsequent changes with:
 
 ```sh
 ssh chris@10.1.1.55
-nix develop ./infra --command deploy ./infra#ash
+nix develop --command deploy ./infra#ash
 ```
 
 See the [nixos-anywhere quickstart](https://nix-community.github.io/nixos-anywhere/quickstart.html)
