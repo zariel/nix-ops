@@ -159,6 +159,10 @@ Key points:
 
 ## Health Check System
 
+The health check runs as a transient unprivileged user. It can query DNS over
+loopback and uses the `bird` group to access BIRD's control socket for VIP
+withdrawal and recovery.
+
 ### Purpose
 The VIP health check is designed to detect **node-level failures** only:
 - ✅ dnsdist service down/crashed

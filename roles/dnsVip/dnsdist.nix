@@ -65,6 +65,13 @@ in
       startLimitIntervalSec = mkForce 60;
       startLimitBurst = mkForce 5;
       serviceConfig = {
+        ProtectSystem = "strict";
+        # Reset the packaged allowlist, which also permits AF_XDP.
+        RestrictAddressFamilies = [
+          ""
+          "AF_UNIX AF_INET AF_INET6 AF_NETLINK"
+        ];
+        UMask = "0077";
         ExecStartPre = dnsdistConfigCheck;
         Restart = "on-failure";
         RestartSec = "5s";
