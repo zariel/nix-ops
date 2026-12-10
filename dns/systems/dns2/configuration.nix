@@ -9,7 +9,8 @@
       matchConfig.Name = "ens*";
       address = [ "10.254.53.2/31" ];
       gateway = [ "10.254.53.3" ];
-      dns = [ "1.1.1.1" ];
+      dhcpV6Config.UseDNS = false;
+      ipv6AcceptRAConfig.UseDNS = false;
 
       networkConfig = {
         IPv6AcceptRA = true;

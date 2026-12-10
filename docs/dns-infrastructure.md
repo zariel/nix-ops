@@ -7,8 +7,8 @@ The DNS infrastructure uses an anycast Virtual IP (VIP) setup with three redunda
 [`lib/network.nix`](../lib/network.nix) defines `dnsVip`, the IPv4 resolver
 address for static clients, and `legacyDnsVip`, the compatibility address.
 The gaming, builder, ash, and trusted-backup configurations reference `dnsVip`.
-The DNS role serves both values by default; the DNS hosts use a separate
-upstream resolver for their own name resolution.
+The DNS role serves both values by default. Each DNS host uses its own
+loopback Unbound resolver for system lookups, including Blocky's blocklist downloads.
 
 ## Architecture
 
@@ -19,8 +19,8 @@ DNSdist (Load Balancer & Router)
     ↓
     ├─→ Local Bind (static forward zones, replicated DHCP forward/reverse zones)
     ├─→ K8s Bind (cbannister.xyz, rociobolanos.com)
-    ├─→ Local Blocky (Ad-blocking)
-    └─→ Cloudflare DNS over TLS (Explicitly unfiltered networks)
+    ├─→ Local Blocky (filtered networks) → Local Unbound
+    └─→ Local Unbound (unfiltered networks)
 ```
 
 ## Components
@@ -83,7 +83,7 @@ assignment, DNS listener, and BGP announcement after deployment.
 - **bind**: Local Bind server (`127.0.53.10:53`)
 - **k8s**: Kubernetes Bind server (`10.45.0.55:53`)
 - **blocky**: Local Blocky ad-blocker (`127.0.53.20:53`)
-- **cloudflare**: Cloudflare DNS over TLS (`1.1.1.1:853`, `1.0.0.1:853`)
+- **unbound**: Local validating recursive resolver (`127.0.53.30:53`)
 
 **Backend Health Checks:**
 DNSdist performs "lazy" health checks on backends:
@@ -91,18 +91,15 @@ DNSdist performs "lazy" health checks on backends:
 - Only does synthetic checks if no traffic for 30+ seconds
 - Each backend has individual health check settings
 - Blocky is checked with a deterministic local denylist entry, independently of Internet connectivity
+- Unbound is checked with its built-in `localhost.` record
 
 **Routing Rules** (processed in order):
-1. Special blocks (resolver.arpa, icloud masks) → NXDOMAIN
-2. Domain-based routing:
-   - `unifi`, `cbannister.casa` → Bind
-   - `cbannister.xyz`, `rociobolanos.com` → K8s
-   - Reverse DNS zones → Bind
-3. Source IP routing:
-   - Trusted/WireGuard networks → Blocky; return SERVFAIL if the Blocky pool is unavailable
-   - Guest/IoT/ROON networks → Cloudflare
-   - LAN/Servers/K8s overlay networks → Cloudflare
-   - Default → Cloudflare
+1. `resolver.arpa` → NODATA. The iCloud Private Relay mask names → NXDOMAIN.
+2. Configured reverse DNS zones and the Roon NAS exception → Bind.
+3. IPv4 Guest, IoT and Roon subnets → Unbound.
+4. `unifi` and `cbannister.casa` → Bind. `cbannister.xyz` and `rociobolanos.com` → K8s.
+5. Trusted and WireGuard clients → Blocky, with SERVFAIL if the Blocky pool is unavailable.
+6. Other clients → Unbound.
 
 ### 4. BIRD (BGP Routing)
 - Manages dynamic routing advertisement of VIPs
@@ -167,9 +164,15 @@ verification commands.
 
 **Blocky (Ad-Blocking DNS)**
 - Listens on: `127.0.53.20:53`
-- Uses multiple DNS-over-TLS upstream providers
+- Sends public queries to Unbound over loopback
 - Blocklists: ads, fake news, gambling
 - Web UI on port 4000
+
+**Unbound (Recursive DNS)**
+
+- Listens only on `127.0.53.30:53`. It performs iterative resolution using built-in root hints and validates DNSSEC with a managed root trust anchor.
+- Refuses to send queries to private, shared, loopback and link-local destinations or to any configured IPv4 VIP. It answers locally when recursion encounters `cbannister.casa` or `unifi`. DNSdist handles client lookups for those zones via BIND where allowed by the existing routing policy.
+- Internet recursion requires outbound UDP and TCP port 53 from each node. Unbound uses QNAME minimisation to limit the part of each name exposed to delegation servers. Iterative queries to Internet authorities use cleartext DNS.
 
 ## Health Check System
 
@@ -177,14 +180,13 @@ verification commands.
 The VIP health check is designed to detect **node-level failures** only:
 - ✅ dnsdist service down/crashed
 - ✅ dnsdist misconfigured and can't route
-- ✅ Critical local services (Bind or Blocky) not functioning
+- ✅ Critical local services (Bind, Blocky or Unbound) not functioning
 - ✅ Blocky's filtering engine not enforcing its local denylist
 - ✅ Node isolated from network
 
 The health check should **NOT** withdraw VIP for:
 - ❌ Internet outages (local DNS should continue working)
-- ❌ External resolver failures while local filtering still works
-- ❌ Cloudflare connectivity issues
+- ❌ Failures reaching Internet authoritative servers while local services still respond
 
 ### Implementation
 **File**: `roles/dnsVip/dns-ha.nix`
@@ -192,6 +194,7 @@ The health check should **NOT** withdraw VIP for:
 **Health Check Queries**:
 - `gateway.cbannister.casa` through dnsdist must return exactly `10.254.254.1`, validating dnsdist → Bind → local zone.
 - `blocky-healthcheck.invalid` directly through Blocky must return exactly `0.0.0.0`, validating the local filtering engine.
+- `localhost.` directly through Unbound must return exactly `127.0.0.1`, validating its local DNS listener.
 - The Blocky test name is a deterministic local denylist entry and does not depend on a downloaded list or Internet resolution.
 
 **Configuration**:
@@ -226,7 +229,7 @@ Health Check FAILS:
 - **Result**: Entire DNS infrastructure down, even though local DNS should work
 
 **Current Implementation** (✅ CORRECT):
-- Validates both the dnsdist → Bind path and Blocky's local filtering path
+- Validates the dnsdist → Bind path, Blocky's local filtering path, and Unbound's local listener
 - Verifies exact expected answers rather than only checking `dig`'s exit status
 - Uses no external DNS dependency
 - VIP stays up during internet outages
@@ -239,7 +242,7 @@ Health Check FAILS:
    - VIP health checks validate only deterministic local service behavior
 
 2. **Simplicity Over Sophistication**:
-   - Two exact local answers are robust and predictable
+   - Exact answers to local queries are predictable
    - No complex internet detection logic needed
    - Easier to debug and understand
 
@@ -248,13 +251,13 @@ Health Check FAILS:
    - dnsdist down → VIP withdrawn ✅
    - Bind down → VIP withdrawn ✅
    - Blocky filtering down → VIP withdrawn ✅
-   - External resolvers down but Blocky filtering works → VIP stays up ✅
+   - Internet authorities unreachable but local services respond → VIP stays up ✅
 
 4. **Routing Behavior**:
    - DNSdist processes rules in order
    - Domain rules match before source IP rules
    - Query for `gateway.cbannister.casa` from `127.0.0.1` matches domain rule first
-   - Routes to Bind pool (not Cloudflare), ensuring local DNS path is tested
+   - Routes to the Bind pool, ensuring the local DNS path is tested
    - Blocky is tested directly so its result cannot be masked by dnsdist fallback routing
 
 ## File Structure
@@ -266,6 +269,7 @@ roles/dnsVip/
 ├── dnsdist.nix                      # DNSdist service config
 ├── bind.nix                         # Bind service config
 ├── blocky.nix                       # Blocky service config
+├── unbound.nix                      # Iterative resolver and DNSSEC config
 ├── bird.nix                         # BIRD routing config
 └── files/
     ├── dnsdist/
@@ -292,6 +296,8 @@ zone for its backend health check.
 
 From the repository root, deploy one DNS node with `nix develop --command deploy ./dns#dns1`.
 
+On the node, `dig @127.0.53.30 . DNSKEY +dnssec` should return `NOERROR` and the `ad` flag. `dig @127.0.53.30 dnssec-failed.org A +dnssec` should return `SERVFAIL`. Repeat against the VIP from filtered and unfiltered networks before rolling out to the other nodes.
+
 ## VM test
 
 Run the DNS VIP integration test with:
@@ -303,6 +309,8 @@ nix build ./dns#checks.x86_64-linux.dns-vip
 The test boots a DNS node and a BGP peer/client. It checks UDP and TCP queries,
 adding a second VIP, health-based withdrawal and recovery of both routes,
 listener restart, removal of the old VIP, and repeated configuration activation.
+It also checks DNSSEC acceptance and rejection through the filtered and
+unfiltered Unbound paths, and VIP withdrawal when Unbound stops.
 Blocky uses a local test denylist so the test needs no external DNS services.
 
 ## Monitoring
@@ -329,6 +337,7 @@ curl -s http://localhost:5383/metrics
 # Test health check endpoint directly
 dig @127.0.0.1 -p 5380 gateway.cbannister.casa +short
 dig @127.0.53.20 blocky-healthcheck.invalid +short
+dig @127.0.53.30 localhost. A +short
 ```
 
 ## Troubleshooting
@@ -336,7 +345,7 @@ dig @127.0.53.20 blocky-healthcheck.invalid +short
 ### VIP Not Advertising
 1. Check health check service: `systemctl status dns-healthcheck`
 2. Check health check logs: `journalctl -u dns-healthcheck -n 50`
-3. Manually test both DNS queries: `dig @127.0.0.1 -p 5380 gateway.cbannister.casa +short` and `dig @127.0.53.20 blocky-healthcheck.invalid +short`
+3. Run the three local health queries above.
 4. Check BIRD status: `birdc show protocols`
 5. Verify dnsdist is running: `systemctl status dnsdist`
 6. Verify Bind is running: `systemctl status bind`
@@ -379,7 +388,6 @@ When working with DNS or other critical network infrastructure:
 ### Potential Improvements
 - **Prometheus alerting**: Alert when backends unhealthy but VIP still up
 - **Rate limiting**: Add rate limiting rules to dnsdist
-- **DNSSEC**: Consider DNSSEC validation
 - **Logging**: Enhanced query logging for specific networks
 
 ### Not Recommended

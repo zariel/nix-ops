@@ -9,6 +9,7 @@ with lib;
 
 let
   cfg = config.services.dnsVip;
+  unboundAddress = import ./unbound-address.nix;
   localDenylist = pkgs.writeText "blocky-local-denylist.txt" ''
     blocky-healthcheck.invalid
   '';
@@ -26,19 +27,11 @@ in
         };
 
         upstreams = {
-          groups.default = [
-            "tcp-tls:1.1.1.1:853" # Cloudflare primary
-            "tcp-tls:1.0.0.1:853" # Cloudflare secondary
-            "tcp-tls:8.8.8.8:853" # Google DNS primary
-            "tcp-tls:9.9.9.9:853" # Quad9 (privacy-focused, DNSSEC)
-          ];
-
-          # Explicitly enable parallel query hedging for reliability
-          # Picks 2 random upstreams per query, returns fastest response
-          strategy = "parallel_best";
-
-          # Timeout per upstream query attempt (1s is reasonable for hedged DoT queries)
-          timeout = "1s";
+          groups.default = [ "tcp+udp:${unboundAddress}:53" ];
+          # Start filtering even if the startup probe cannot reach public DNS.
+          init.strategy = "fast";
+          # Cold cache misses can require several authoritative lookups.
+          timeout = "5s";
         };
 
         ecs.useAsClient = true;
@@ -107,7 +100,11 @@ in
 
     # Ensure blocky starts after the blocky interface is ready
     systemd.services.blocky = {
-      after = [ "sys-subsystem-net-devices-blocky.device" ];
+      after = [
+        "sys-subsystem-net-devices-blocky.device"
+        "unbound.service"
+      ];
+      wants = [ "unbound.service" ];
       bindsTo = [ "sys-subsystem-net-devices-blocky.device" ];
       startLimitIntervalSec = mkForce 60;
       startLimitBurst = mkForce 5;

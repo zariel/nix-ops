@@ -64,6 +64,8 @@ newServer({
 newServer({
     address = "127.0.53.20:53",
     pool = "blocky",
+    udpTimeout = 6,
+    tcpRecvTimeout = 6,
     reconnectOnUp = true,
     healthCheckMode = "lazy",
     checkInterval = 5,
@@ -83,46 +85,20 @@ newServer({
 -- Blocky will be given requester IP
 setECSSourcePrefixV4(32)
 
--- CloudFlare DNS over TLS
+-- Local recursion for clients exempt from Blocky filtering.
 newServer({
-    address = "1.1.1.1:853",
-    tls = "openssl",
-    reconnectOnUp = true,
-    subjectName = "cloudflare-dns.com",
-    validateCertificates = true,
+    address = "@UNBOUND_ADDRESS@:53",
+    pool = "unbound",
+    udpTimeout = 6,
+    tcpRecvTimeout = 6,
     healthCheckMode = "lazy",
-    checkInterval = 10,
-    checkTimeout = 2000,
-    checkType = 'A',
-    checkName = 'cloudflare-dns.com.',
-    mustResolve = true,
-    rise = 2,
+    checkInterval = 5,
     maxCheckFailures = 3,
     lazyHealthCheckFailedInterval = 30,
-    lazyHealthCheckThreshold = 30,
-    lazyHealthCheckSampleSize = 100,
-    lazyHealthCheckMinSampleCount = 10,
-    pool = "cloudflare"
-})
-newServer({
-    address = "1.0.0.1:853",
-    tls = "openssl",
-    reconnectOnUp = true,
-    subjectName = "cloudflare-dns.com",
-    validateCertificates = true,
-    healthCheckMode = "lazy",
-    checkInterval = 10,
-    checkTimeout = 2000,
-    checkType = 'A',
-    checkName = 'cloudflare-dns.com.',
-    mustResolve = true,
     rise = 2,
-    maxCheckFailures = 3,
-    lazyHealthCheckFailedInterval = 30,
-    lazyHealthCheckThreshold = 30,
-    lazyHealthCheckSampleSize = 100,
-    lazyHealthCheckMinSampleCount = 10,
-    pool = "cloudflare"
+    checkType = 'A',
+    checkName = 'localhost.',
+    mustResolve = true
 })
 
 -- Keep filtered and unfiltered answers in separate caches. Blocky's cache is
@@ -135,7 +111,7 @@ blockyCache = newPacketCache(1000000, {
     dontAge = false,
     parseECS = true
 })
-cloudflareCache = newPacketCache(1000000, {
+unboundCache = newPacketCache(1000000, {
     maxTTL = 86400,
     minTTL = 0,
     temporaryFailureTTL = 60,
@@ -143,7 +119,7 @@ cloudflareCache = newPacketCache(1000000, {
     dontAge = false
 })
 getPool("blocky"):setCache(blockyCache)
-getPool("cloudflare"):setCache(cloudflareCache)
+getPool("unbound"):setCache(unboundCache)
 
 -- addAction(AllRule(), LogAction("", false, false, true, false, false))
 -- addResponseAction(AllRule(), LogResponseAction("", false, true, false, false))
@@ -153,9 +129,6 @@ getPool("cloudflare"):setCache(cloudflareCache)
 addAction(QNameSuffixRule('resolver.arpa'), RCodeAction(DNSRCode.NOERROR))
 addAction(QNameSuffixRule('mask.icloud.com'), ERCodeAction(DNSRCode.NXDOMAIN))
 addAction(QNameSuffixRule('mask-h2.icloud.com'), ERCodeAction(DNSRCode.NXDOMAIN))
-
--- send anything from k8s to cloudflare
-
 
 -- Lease names and reverse zones are answered from this node's local replicas.
 addAction(@DHCP_ZONES@, PoolAction('bind'))
@@ -169,8 +142,8 @@ addAction(
     PoolAction('bind')
 )
 
--- guest, iot and roon straight to cloudflare
-addAction({"192.168.2.0/24", "10.1.3.0/24", "10.1.4.0/24"}, PoolAction("cloudflare"))
+-- Guest, IoT and Roon bypass Blocky filtering.
+addAction({"192.168.2.0/24", "10.1.3.0/24", "10.1.4.0/24"}, PoolAction("unbound"))
 
 -- addAction('plex.cbannister.xyz', SpoofAction('10.45.0.20'))
 
@@ -199,16 +172,16 @@ addAction(
 addAction({
     "10.1.3.0/24",
     "fd74:f571:d3bd:40::/64",
-}, PoolAction("cloudflare"))
+}, PoolAction("unbound"))
 
-addAction("10.1.0.0/24", PoolAction("cloudflare")) -- lan
-addAction({"10.1.1.0/24", "10.254.1.0/24"},  PoolAction("cloudflare"))     -- servers
-addAction({'10.42.0.0/16', '172.20.0.0/16'}, PoolAction('cloudflare'))
+addAction("10.1.0.0/24", PoolAction("unbound")) -- lan
+addAction({"10.1.1.0/24", "10.254.1.0/24"},  PoolAction("unbound"))     -- servers
+addAction({'10.42.0.0/16', '172.20.0.0/16'}, PoolAction('unbound'))
 
-addAction('127.0.0.1', PoolAction('cloudflare'))
+addAction('127.0.0.1', PoolAction('unbound'))
 
 -- log queries from unknown subnets
 addAction(AllRule(), LogAction('', true, false, true, false))
 
 -- default pool for unmatched queries (including from VIP itself)
-addAction(AllRule(), PoolAction("cloudflare"))
+addAction(AllRule(), PoolAction("unbound"))

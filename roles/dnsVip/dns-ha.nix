@@ -10,6 +10,7 @@ with lib;
 let
   cfg = config.services.dnsHealthcheck;
   gatewayAddress = import ./gateway-address.nix;
+  unboundAddress = import ./unbound-address.nix;
 
   healthCheckScript = pkgs.writeShellScript "dns-health-check" ''
     set -euo pipefail
@@ -32,6 +33,7 @@ let
     check_dns_health() {
       local bind_answer
       local blocky_answer
+      local unbound_answer
 
       # Validate the expected local-zone answer through dnsdist and Bind.
       bind_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
@@ -40,11 +42,17 @@ let
       [ "$bind_answer" = "${gatewayAddress}" ] || return 1
 
       # Validate Blocky's filtering engine directly with a deterministic local
-      # denylist entry. This remains healthy when external resolvers are down.
+      # denylist entry.
       blocky_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
         @127.0.53.20 blocky-healthcheck.invalid A \
         +short +tries=1 +time="$DNS_TIMEOUT" 2>/dev/null) || return 1
-      [ "$blocky_answer" = "0.0.0.0" ]
+      [ "$blocky_answer" = "0.0.0.0" ] || return 1
+
+      # Unbound answers localhost from built-in local data during WAN outages.
+      unbound_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
+        @${unboundAddress} localhost. A \
+        +short +tries=1 +time="$DNS_TIMEOUT" 2>/dev/null) || return 1
+      [ "$unbound_answer" = "127.0.0.1" ]
     }
 
     is_bird_advertising() {
