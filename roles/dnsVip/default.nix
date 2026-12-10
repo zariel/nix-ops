@@ -15,7 +15,7 @@ in
   imports = [
     ./bind.nix
     ./blocky.nix
-    ./unbound.nix
+    ./knot-resolver.nix
     ./dnsdist.nix
     ./bird.nix
     ./dns-ha.nix

@@ -9,7 +9,7 @@ with lib;
 
 let
   cfg = config.services.dnsVip;
-  unboundAddress = import ./unbound-address.nix;
+  resolverAddress = import ./resolver-address.nix;
   localDenylist = pkgs.writeText "blocky-local-denylist.txt" ''
     blocky-healthcheck.invalid
   '';
@@ -27,7 +27,7 @@ in
         };
 
         upstreams = {
-          groups.default = [ "tcp+udp:${unboundAddress}:53" ];
+          groups.default = [ "tcp+udp:${resolverAddress}:53" ];
           # Start filtering even if the startup probe cannot reach public DNS.
           init.strategy = "fast";
           # Cold cache misses can require several authoritative lookups.
@@ -102,9 +102,9 @@ in
     systemd.services.blocky = {
       after = [
         "sys-subsystem-net-devices-blocky.device"
-        "unbound.service"
+        "knot-resolver.service"
       ];
-      wants = [ "unbound.service" ];
+      wants = [ "knot-resolver.service" ];
       bindsTo = [ "sys-subsystem-net-devices-blocky.device" ];
       startLimitIntervalSec = mkForce 60;
       startLimitBurst = mkForce 5;

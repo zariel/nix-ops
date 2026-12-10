@@ -9,7 +9,7 @@ with lib;
 
 let
   cfg = config.services.dnsVip;
-  unboundAddress = import ./unbound-address.nix;
+  resolverAddress = import ./resolver-address.nix;
   kubernetesDomains = generators.toLua { multiline = false; } cfg.kubernetesDomains;
   kubernetesHealthCheckDomain = builtins.toJSON "${builtins.head cfg.kubernetesDomains}.";
   dnsdistConfig =
@@ -17,12 +17,12 @@ let
       [
         "@KUBERNETES_DOMAINS@"
         "@KUBERNETES_HEALTH_CHECK_DOMAIN@"
-        "@UNBOUND_ADDRESS@"
+        "@RESOLVER_ADDRESS@"
       ]
       [
         kubernetesDomains
         kubernetesHealthCheckDomain
-        unboundAddress
+        resolverAddress
       ]
       (builtins.readFile ./files/dnsdist/config.lua);
   dnsdistConfigPath = pkgs.writeText "dnsdist.conf" dnsdistConfig;
@@ -50,7 +50,7 @@ in
         "sys-subsystem-net-devices-dnsvip.device"
         "bind.service"
         "blocky.service"
-        "unbound.service"
+        "knot-resolver.service"
       ];
       bindsTo = [ "sys-subsystem-net-devices-dnsvip.device" ];
       requires = [
@@ -60,7 +60,7 @@ in
       wants = [
         "bind.service"
         "blocky.service"
-        "unbound.service"
+        "knot-resolver.service"
       ];
       startLimitIntervalSec = mkForce 60;
       startLimitBurst = mkForce 5;
