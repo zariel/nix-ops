@@ -1,5 +1,25 @@
 { pkgs }:
 
+let
+  signedZone = pkgs.runCommand "dns-vip-test-zone" { nativeBuildInputs = [ pkgs.bind ]; } ''
+    mkdir -p "$out"
+    origin=unbound-test.example.net.
+    cat > zone <<'EOF'
+    $TTL 60
+    @ IN SOA ns hostmaster 1 60 60 3600 60
+    @ IN NS ns
+    ns IN A 192.0.2.53
+    valid IN A 192.0.2.80
+    bogus IN A 192.0.2.81
+    EOF
+    key=$(dnssec-keygen -a ECDSAP256SHA256 -f KSK "$origin")
+    dnssec-signzone -S -z -n 1 -o "$origin" -s 20200101000000 -e 20400101000000 -f signed zone
+    cp "$key.key" "$out/trust-anchor"
+    # Change one RRset after signing so the validator has to reject it.
+    sed 's/192\.0\.2\.81/192.0.2.82/' signed > "$out/zone"
+  '';
+in
+
 pkgs.testers.runNixOSTest {
   name = "dns-vip";
 
@@ -7,6 +27,7 @@ pkgs.testers.runNixOSTest {
     networking.useNetworkd = true;
     networking.firewall.enable = false;
     virtualisation.memorySize = 768;
+    environment.systemPackages = [ pkgs.dnsutils ];
   };
 
   nodes = {
@@ -27,6 +48,14 @@ pkgs.testers.runNixOSTest {
           ipv4Addresses = [ "192.0.2.53" ];
           nodeIp = "10.254.53.0";
           bgpPeerIp = "10.254.53.1";
+        };
+        services.unbound.settings = {
+          server.trust-anchor-file = "${signedZone}/trust-anchor";
+          auth-zone = {
+            name = "unbound-test.example.net.";
+            zonefile = "${signedZone}/zone";
+            for-downstream = false;
+          };
         };
         services.dnsHealthcheck = {
           checkInterval = 1;
@@ -66,7 +95,6 @@ pkgs.testers.runNixOSTest {
           }
         ];
 
-        environment.systemPackages = [ pkgs.dnsutils ];
         services.bird = {
           enable = true;
           config = ''
@@ -102,6 +130,32 @@ pkgs.testers.runNixOSTest {
             client.wait_until_succeeds(f"test \"$({query(address, tcp)})\" = 10.254.254.1")
 
     with subtest("Initial VIP remains usable"):
+        check_vip("192.0.2.53")
+
+    with subtest("Both public lookup paths use DNSSEC validation and preserve filtering"):
+        # Give a local test client an address in the filtered trusted subnet.
+        dns.succeed("ip addr add 10.1.2.50/32 dev lo")
+        for machine, source in [(client, ""), (dns, "-b 10.1.2.50")]:
+            dnssec_query = f"dig {source} @192.0.2.53 +tries=1 +time=3 +dnssec"
+            machine.wait_until_succeeds(
+                f"{dnssec_query} valid.unbound-test.example.net A | grep 'flags:.* ad[ ;]'",
+                timeout=75,
+            )
+            machine.succeed(
+                f"{dnssec_query} bogus.unbound-test.example.net A | grep 'status: SERVFAIL'"
+            )
+        dns.succeed(
+            "test \"$(dig -b 10.1.2.50 @192.0.2.53 blocky-healthcheck.invalid A +short +tries=1 +time=2)\" = 0.0.0.0"
+        )
+        client.succeed(
+            "dig @192.0.2.53 blocky-healthcheck.invalid A +tries=1 +time=2 | grep 'status: NXDOMAIN'"
+        )
+        client.fail("dig @10.254.53.0 localhost. A +tries=1 +time=1")
+
+    with subtest("Loss of the local resolver withdraws the VIP"):
+        dns.succeed("systemctl stop unbound.service")
+        client.wait_until_succeeds("test -z \"$(ip -4 route show 192.0.2.53/32)\"")
+        dns.succeed("systemctl start unbound.service")
         check_vip("192.0.2.53")
 
     with subtest("The OOB reverse zone is answered by the local BIND"):

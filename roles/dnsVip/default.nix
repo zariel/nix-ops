@@ -15,6 +15,7 @@ in
   imports = [
     ./bind.nix
     ./blocky.nix
+    ./unbound.nix
     ./dnsdist.nix
     ./bird.nix
     ./dns-ha.nix
