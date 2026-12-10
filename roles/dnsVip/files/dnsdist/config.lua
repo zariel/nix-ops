@@ -87,8 +87,8 @@ setECSSourcePrefixV4(32)
 
 -- Local recursion for clients exempt from Blocky filtering.
 newServer({
-    address = "@UNBOUND_ADDRESS@:53",
-    pool = "unbound",
+    address = "@RESOLVER_ADDRESS@:53",
+    pool = "recursive",
     udpTimeout = 6,
     tcpRecvTimeout = 6,
     healthCheckMode = "lazy",
@@ -111,7 +111,7 @@ blockyCache = newPacketCache(1000000, {
     dontAge = false,
     parseECS = true
 })
-unboundCache = newPacketCache(1000000, {
+recursiveCache = newPacketCache(1000000, {
     maxTTL = 86400,
     minTTL = 0,
     temporaryFailureTTL = 60,
@@ -119,7 +119,7 @@ unboundCache = newPacketCache(1000000, {
     dontAge = false
 })
 getPool("blocky"):setCache(blockyCache)
-getPool("unbound"):setCache(unboundCache)
+getPool("recursive"):setCache(recursiveCache)
 
 -- addAction(AllRule(), LogAction("", false, false, true, false, false))
 -- addResponseAction(AllRule(), LogResponseAction("", false, true, false, false))
@@ -143,7 +143,7 @@ addAction(
 )
 
 -- Guest, IoT and Roon bypass Blocky filtering.
-addAction({"192.168.2.0/24", "10.1.3.0/24", "10.1.4.0/24"}, PoolAction("unbound"))
+addAction({"192.168.2.0/24", "10.1.3.0/24", "10.1.4.0/24"}, PoolAction("recursive"))
 
 -- addAction('plex.cbannister.xyz', SpoofAction('10.45.0.20'))
 
@@ -172,16 +172,16 @@ addAction(
 addAction({
     "10.1.3.0/24",
     "fd74:f571:d3bd:40::/64",
-}, PoolAction("unbound"))
+}, PoolAction("recursive"))
 
-addAction("10.1.0.0/24", PoolAction("unbound")) -- lan
-addAction({"10.1.1.0/24", "10.254.1.0/24"},  PoolAction("unbound"))     -- servers
-addAction({'10.42.0.0/16', '172.20.0.0/16'}, PoolAction('unbound'))
+addAction("10.1.0.0/24", PoolAction("recursive")) -- lan
+addAction({"10.1.1.0/24", "10.254.1.0/24"},  PoolAction("recursive"))     -- servers
+addAction({'10.42.0.0/16', '172.20.0.0/16'}, PoolAction('recursive'))
 
-addAction('127.0.0.1', PoolAction('unbound'))
+addAction('127.0.0.1', PoolAction('recursive'))
 
 -- log queries from unknown subnets
 addAction(AllRule(), LogAction('', true, false, true, false))
 
 -- default pool for unmatched queries (including from VIP itself)
-addAction(AllRule(), PoolAction("unbound"))
+addAction(AllRule(), PoolAction("recursive"))

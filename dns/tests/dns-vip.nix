@@ -3,12 +3,12 @@
 let
   signedZone = pkgs.runCommand "dns-vip-test-zone" { nativeBuildInputs = [ pkgs.bind ]; } ''
     mkdir -p "$out"
-    origin=unbound-test.example.net.
+    origin=resolver-test.example.net.
     cat > zone <<'EOF'
-    $TTL 60
+    $TTL 600
     @ IN SOA ns hostmaster 1 60 60 3600 60
     @ IN NS ns
-    ns IN A 192.0.2.53
+    ns IN A 192.0.2.54
     valid IN A 192.0.2.80
     bogus IN A 192.0.2.81
     EOF
@@ -49,13 +49,28 @@ pkgs.testers.runNixOSTest {
           nodeIp = "10.254.53.0";
           bgpPeerIp = "10.254.53.1";
         };
-        services.unbound.settings = {
-          server.trust-anchor-file = "${signedZone}/trust-anchor";
-          auth-zone = {
-            name = "unbound-test.example.net.";
-            zonefile = "${signedZone}/zone";
-            for-downstream = false;
-          };
+        services.knot-resolver.settings = {
+          dnssec.trust-anchors-files = [
+            {
+              file = "${signedZone}/trust-anchor";
+              read-only = true;
+            }
+          ];
+          forward = [
+            {
+              subtree = "resolver-test.example.net.";
+              servers = [ "192.0.2.54" ];
+              options.authoritative = true;
+            }
+            {
+              subtree = "lan-referral.example.net.";
+              servers = [ "10.254.53.1" ];
+              options = {
+                authoritative = true;
+                dnssec = false;
+              };
+            }
+          ];
         };
         services.dnsHealthcheck = {
           checkInterval = 1;
@@ -93,7 +108,36 @@ pkgs.testers.runNixOSTest {
             address = "10.254.53.1";
             prefixLength = 31;
           }
+          {
+            address = "192.0.2.54";
+            prefixLength = 32;
+          }
         ];
+
+        services.bind = {
+          enable = true;
+          ipv4Only = true;
+          listenOn = [
+            "192.0.2.54"
+            "10.254.53.1"
+          ];
+          zones = {
+            "resolver-test.example.net" = {
+              master = true;
+              file = "${signedZone}/zone";
+            };
+            "lan-referral.example.net" = {
+              master = true;
+              file = pkgs.writeText "dns-vip-test-lan-zone" ''
+                $TTL 60
+                @ IN SOA ns hostmaster 1 60 60 3600 60
+                @ IN NS ns
+                ns IN A 10.254.53.1
+                blocked IN A 10.254.53.1
+              '';
+            };
+          };
+        };
 
         services.bird = {
           enable = true;
@@ -117,6 +161,8 @@ pkgs.testers.runNixOSTest {
     start_all()
     dns.wait_for_unit("dns-healthcheck.service")
     client.wait_for_unit("bird.service")
+    client.wait_for_unit("bind.service")
+    dns.succeed("ip route add 192.0.2.54/32 via 10.254.53.1")
     booted_system = dns.succeed("readlink -f /run/current-system").strip()
 
     def query(address, tcp=False):
@@ -138,11 +184,11 @@ pkgs.testers.runNixOSTest {
         for machine, source in [(client, ""), (dns, "-b 10.1.2.50")]:
             dnssec_query = f"dig {source} @192.0.2.53 +tries=1 +time=3 +dnssec"
             machine.wait_until_succeeds(
-                f"{dnssec_query} valid.unbound-test.example.net A | grep 'flags:.* ad[ ;]'",
+                f"{dnssec_query} valid.resolver-test.example.net A | grep 'flags:.* ad[ ;]'",
                 timeout=75,
             )
             machine.succeed(
-                f"{dnssec_query} bogus.unbound-test.example.net A | grep 'status: SERVFAIL'"
+                f"{dnssec_query} bogus.resolver-test.example.net A | grep 'status: SERVFAIL'"
             )
         dns.succeed(
             "test \"$(dig -b 10.1.2.50 @192.0.2.53 blocky-healthcheck.invalid A +short +tries=1 +time=2)\" = 0.0.0.0"
@@ -152,10 +198,23 @@ pkgs.testers.runNixOSTest {
         )
         client.fail("dig @10.254.53.0 localhost. A +tries=1 +time=1")
 
-    with subtest("Loss of the local resolver withdraws the VIP"):
-        dns.succeed("systemctl stop unbound.service")
+    with subtest("Resolver egress cannot reach a LAN authority"):
+        dns.succeed(
+            "test \"$(dig @10.254.53.1 blocked.lan-referral.example.net A +short +tries=1 +time=2)\" = 10.254.53.1"
+        )
+        dns.succeed(
+            "dig @127.0.53.30 blocked.lan-referral.example.net A +tries=1 +time=5 | grep 'status: SERVFAIL'"
+        )
+        dns.succeed("nft list chain inet knot-resolver output | grep -E 'counter packets [1-9][0-9]*'")
+
+    with subtest("Loss of the resolver withdraws the VIP and the cache survives restart"):
+        dns.succeed("systemctl stop knot-resolver.service")
         client.wait_until_succeeds("test -z \"$(ip -4 route show 192.0.2.53/32)\"")
-        dns.succeed("systemctl start unbound.service")
+        client.succeed("systemctl stop bind.service")
+        dns.succeed("systemctl start knot-resolver.service")
+        dns.succeed(
+            "test \"$(dig @127.0.53.30 valid.resolver-test.example.net A +short +tries=1 +time=2)\" = 192.0.2.80"
+        )
         check_vip("192.0.2.53")
 
     with subtest("The OOB reverse zone is answered by the local BIND"):

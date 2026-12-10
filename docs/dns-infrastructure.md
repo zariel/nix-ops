@@ -8,7 +8,7 @@ The DNS infrastructure uses an anycast Virtual IP (VIP) setup with three redunda
 address for static clients, and `legacyDnsVip`, the compatibility address.
 The gaming, builder, ash, and trusted-backup configurations reference `dnsVip`.
 The DNS role serves both values by default. Each DNS host uses its own
-loopback Unbound resolver for system lookups, including Blocky's blocklist downloads.
+Knot Resolver instance on loopback for system lookups, including Blocky's blocklist downloads.
 
 ## Architecture
 
@@ -19,8 +19,8 @@ DNSdist (Load Balancer & Router)
     ↓
     ├─→ Local Bind (static forward zones, replicated DHCP forward/reverse zones)
     ├─→ K8s Bind (cbannister.xyz, rociobolanos.com)
-    ├─→ Local Blocky (filtered networks) → Local Unbound
-    └─→ Local Unbound (unfiltered networks)
+    ├─→ Local Blocky (filtered networks) → Local Knot Resolver
+    └─→ Local Knot Resolver (unfiltered networks)
 ```
 
 ## Components
@@ -83,7 +83,7 @@ assignment, DNS listener, and BGP announcement after deployment.
 - **bind**: Local Bind server (`127.0.53.10:53`)
 - **k8s**: Kubernetes Bind server (`10.45.0.55:53`)
 - **blocky**: Local Blocky ad-blocker (`127.0.53.20:53`)
-- **unbound**: Local validating recursive resolver (`127.0.53.30:53`)
+- **recursive**: Local validating recursive resolver (`127.0.53.30:53`)
 
 **Backend Health Checks:**
 DNSdist performs "lazy" health checks on backends:
@@ -91,15 +91,15 @@ DNSdist performs "lazy" health checks on backends:
 - Only does synthetic checks if no traffic for 30+ seconds
 - Each backend has individual health check settings
 - Blocky is checked with a deterministic local denylist entry, independently of Internet connectivity
-- Unbound is checked with its built-in `localhost.` record
+- Knot Resolver is checked with its built-in `localhost.` record
 
 **Routing Rules** (processed in order):
 1. `resolver.arpa` → NODATA. The iCloud Private Relay mask names → NXDOMAIN.
 2. Configured reverse DNS zones and the Roon NAS exception → Bind.
-3. IPv4 Guest, IoT and Roon subnets → Unbound.
+3. IPv4 Guest, IoT and Roon subnets → Knot Resolver.
 4. `unifi` and `cbannister.casa` → Bind. `cbannister.xyz` and `rociobolanos.com` → K8s.
 5. Trusted and WireGuard clients → Blocky, with SERVFAIL if the Blocky pool is unavailable.
-6. Other clients → Unbound.
+6. Other clients → Knot Resolver.
 
 ### 4. BIRD (BGP Routing)
 - Manages dynamic routing advertisement of VIPs
@@ -164,15 +164,16 @@ verification commands.
 
 **Blocky (Ad-Blocking DNS)**
 - Listens on: `127.0.53.20:53`
-- Sends public queries to Unbound over loopback
+- Sends public queries to Knot Resolver over loopback
 - Blocklists: ads, fake news, gambling
 - Web UI on port 4000
 
-**Unbound (Recursive DNS)**
+**Knot Resolver (Recursive DNS)**
 
-- Listens only on `127.0.53.30:53`. It performs iterative resolution using built-in root hints and validates DNSSEC with a managed root trust anchor.
-- Refuses to send queries to private, shared, loopback and link-local destinations or to any configured IPv4 VIP. It answers locally when recursion encounters `cbannister.casa` or `unifi`. DNSdist handles client lookups for those zones via BIND where allowed by the existing routing policy.
-- Internet recursion requires outbound UDP and TCP port 53 from each node. Unbound uses QNAME minimisation to limit the part of each name exposed to delegation servers. Iterative queries to Internet authorities use cleartext DNS.
+- Listens only on `127.0.53.30:53`. It performs iterative resolution using root hints and validates DNSSEC with the packaged root trust anchors.
+- Keeps a `128M` LMDB cache in `/var/cache/knot-resolver` on each node. Cached answers survive service restarts and reboots and still expire according to their TTLs.
+- An nftables rule blocks resolver-originated UDP and TCP DNS to private, shared, loopback and link-local destinations and to every configured IPv4 VIP. Knot Resolver returns NXDOMAIN locally for `cbannister.casa` and `unifi`. DNSdist handles client lookups for those zones via BIND where allowed by the existing routing policy.
+- Internet recursion requires outbound UDP and TCP port 53 from each node. Knot Resolver uses QNAME minimisation to limit the part of each name exposed to delegation servers. Iterative queries to Internet authorities use cleartext DNS.
 
 ## Health Check System
 
@@ -180,7 +181,7 @@ verification commands.
 The VIP health check is designed to detect **node-level failures** only:
 - ✅ dnsdist service down/crashed
 - ✅ dnsdist misconfigured and can't route
-- ✅ Critical local services (Bind, Blocky or Unbound) not functioning
+- ✅ Critical local services (Bind, Blocky or Knot Resolver) not functioning
 - ✅ Blocky's filtering engine not enforcing its local denylist
 - ✅ Node isolated from network
 
@@ -194,7 +195,7 @@ The health check should **NOT** withdraw VIP for:
 **Health Check Queries**:
 - `gateway.cbannister.casa` through dnsdist must return exactly `10.254.254.1`, validating dnsdist → Bind → local zone.
 - `blocky-healthcheck.invalid` directly through Blocky must return exactly `0.0.0.0`, validating the local filtering engine.
-- `localhost.` directly through Unbound must return exactly `127.0.0.1`, validating its local DNS listener.
+- `localhost.` directly through Knot Resolver must return exactly `127.0.0.1`, validating its local DNS listener.
 - The Blocky test name is a deterministic local denylist entry and does not depend on a downloaded list or Internet resolution.
 
 **Configuration**:
@@ -229,7 +230,7 @@ Health Check FAILS:
 - **Result**: Entire DNS infrastructure down, even though local DNS should work
 
 **Current Implementation** (✅ CORRECT):
-- Validates the dnsdist → Bind path, Blocky's local filtering path, and Unbound's local listener
+- Validates the dnsdist → Bind path, Blocky's local filtering path, and Knot Resolver's local listener
 - Verifies exact expected answers rather than only checking `dig`'s exit status
 - Uses no external DNS dependency
 - VIP stays up during internet outages
@@ -269,7 +270,7 @@ roles/dnsVip/
 ├── dnsdist.nix                      # DNSdist service config
 ├── bind.nix                         # Bind service config
 ├── blocky.nix                       # Blocky service config
-├── unbound.nix                      # Iterative resolver and DNSSEC config
+├── knot-resolver.nix                      # Iterative resolver and DNSSEC config
 ├── bird.nix                         # BIRD routing config
 └── files/
     ├── dnsdist/
@@ -309,8 +310,9 @@ nix build ./dns#checks.x86_64-linux.dns-vip
 The test boots a DNS node and a BGP peer/client. It checks UDP and TCP queries,
 adding a second VIP, health-based withdrawal and recovery of both routes,
 listener restart, removal of the old VIP, and repeated configuration activation.
-It also checks DNSSEC acceptance and rejection through the filtered and
-unfiltered Unbound paths, and VIP withdrawal when Unbound stops.
+It also checks DNSSEC acceptance and rejection through both public lookup paths,
+blocked resolver egress to the LAN, VIP withdrawal when Knot Resolver stops,
+and cached answers after a resolver restart with the test authority offline.
 Blocky uses a local test denylist so the test needs no external DNS services.
 
 ## Monitoring
@@ -325,6 +327,7 @@ Blocky uses a local test denylist so the test needs no external DNS services.
 ```bash
 # View health check status
 journalctl -u dns-healthcheck -f
+journalctl -u knot-resolver
 
 # Check BIRD protocol status
 birdc show protocols dnsvip_direct

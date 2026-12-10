@@ -1,0 +1,70 @@
+{ config, lib, ... }:
+
+let
+  cfg = config.services.dnsVip;
+  address = import ./resolver-address.nix;
+  protectedIPv4 = [
+    "0.0.0.0/8"
+    "10.0.0.0/8"
+    "100.64.0.0/10"
+    "127.0.0.0/8"
+    "169.254.0.0/16"
+    "172.16.0.0/12"
+    "192.168.0.0/16"
+    "224.0.0.0/4"
+    "240.0.0.0/4"
+  ]
+  ++ cfg.ipv4Addresses;
+in
+{
+  config = lib.mkIf cfg.enable {
+    services.knot-resolver = {
+      enable = true;
+      settings = {
+        network.listen = [ { interface = address; } ];
+        cache = {
+          storage = "/var/cache/knot-resolver";
+          size-max = "128M";
+        };
+        dnssec.enable = true;
+        local-data.rules = [
+          {
+            name = [
+              "cbannister.casa."
+              "unifi."
+            ];
+            subtree = "nxdomain";
+          }
+        ];
+      };
+    };
+
+    networking.nameservers = [ address ];
+    services.resolved.settings.Resolve.FallbackDNS = [ ];
+
+    # Restrict resolver-originated DNS without blocking replies to local clients.
+    networking.nftables = {
+      enable = true;
+      # The service account exists on the target, not in the build sandbox.
+      preCheckRuleset = ''
+        sed -i 's/meta skuid "knot-resolver"/meta skuid 65534/g' ruleset.conf
+      '';
+      tables.knot-resolver = {
+        family = "inet";
+        content = ''
+          chain output {
+            type filter hook output priority filter; policy accept;
+            meta skuid "knot-resolver" ct direction original ip daddr { ${lib.concatStringsSep ", " protectedIPv4} } meta l4proto { tcp, udp } th dport 53 counter reject
+            meta skuid "knot-resolver" ct direction original ip6 daddr { ::/128, ::1/128, ::ffff:0:0/96, fc00::/7, fe80::/10, ff00::/8 } meta l4proto { tcp, udp } th dport 53 counter reject
+          }
+        '';
+      };
+    };
+
+    systemd.services.knot-resolver = {
+      requires = [ "nftables.service" ];
+      after = [ "nftables.service" ];
+      serviceConfig.Slice = "dns-critical.slice";
+    };
+  };
+}
