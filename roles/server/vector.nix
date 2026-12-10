@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, lib, ... }:
 let
   metricsAddresses = {
     dns-1 = "10.254.53.0";
@@ -11,6 +11,34 @@ in
 {
   # Keep log forwarding independent of DNS; this is the internal HTTPS gateway VIP.
   networking.hosts."10.45.0.10" = [ "vector.cbannister.xyz" ];
+
+  systemd.services.vector.serviceConfig = lib.mkIf (config.services.dnsVip.enable or false) {
+    # Metrics listen on 9598 and the HTTPS sink uses a client socket.
+    AmbientCapabilities = lib.mkForce "";
+    CapabilityBoundingSet = "";
+    NoNewPrivileges = true;
+    PrivateDevices = true;
+    PrivateIPC = true;
+    PrivateTmp = true;
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    ProtectClock = true;
+    ProtectControlGroups = true;
+    ProtectHostname = true;
+    ProtectKernelLogs = true;
+    ProtectKernelModules = true;
+    ProtectKernelTunables = true;
+    ProtectProc = "invisible";
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6 AF_NETLINK";
+    RestrictNamespaces = true;
+    RestrictRealtime = true;
+    RestrictSUIDSGID = true;
+    SystemCallArchitectures = "native";
+    SystemCallFilter = "~@mount @debug @module @raw-io @reboot @swap";
+    UMask = "0077";
+  };
 
   services.vector = {
     enable = true;

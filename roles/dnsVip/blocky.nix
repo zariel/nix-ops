@@ -109,6 +109,10 @@ in
       startLimitIntervalSec = mkForce 60;
       startLimitBurst = mkForce 5;
       serviceConfig = {
+        PrivateIPC = true;
+        ProtectProc = "invisible";
+        RestrictSUIDSGID = true;
+        UMask = "0077";
         Restart = "on-failure";
         RestartSec = "5s";
         TimeoutStartSec = "30s";

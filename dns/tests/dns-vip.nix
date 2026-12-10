@@ -34,7 +34,10 @@ pkgs.testers.runNixOSTest {
     dns =
       { lib, ... }:
       {
-        imports = [ ../../roles/dnsVip ];
+        imports = [
+          ../../roles/dnsVip
+          ../../roles/server/vector.nix
+        ];
 
         networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
           {
@@ -177,6 +180,15 @@ pkgs.testers.runNixOSTest {
 
     with subtest("Initial VIP remains usable"):
         check_vip("192.0.2.53")
+
+    with subtest("The hardened health check runs without root and metrics remain accessible"):
+        dns.succeed(
+            "test \"$(ps -o uid= -p $(systemctl show dns-healthcheck.service -p MainPID --value) | tr -d ' ')\" -gt 0"
+        )
+        dns.wait_for_unit("vector.service")
+        client.wait_until_succeeds("${pkgs.curl}/bin/curl --interface 10.254.53.1 --fail --silent http://10.254.53.0:5383/metrics >/dev/null")
+        for port in [4000, 9598]:
+            dns.wait_until_succeeds("${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:" + str(port) + "/metrics >/dev/null")
 
     with subtest("Both public lookup paths use DNSSEC validation and preserve filtering"):
         # Give a local test client an address in the filtered trusted subnet.

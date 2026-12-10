@@ -198,12 +198,38 @@ in
         Type = "simple";
         Restart = "always";
         RestartSec = "10s";
-        User = "root";
+        DynamicUser = true;
+        SupplementaryGroups = [ "bird" ];
+        CapabilityBoundingSet = "";
 
         NoNewPrivileges = true;
+        PrivateDevices = true;
+        PrivateIPC = true;
         PrivateTmp = true;
         ProtectSystem = "strict";
         ProtectHome = true;
+        ProtectClock = true;
+        ProtectControlGroups = true;
+        ProtectHostname = true;
+        ProtectKernelLogs = true;
+        ProtectKernelModules = true;
+        ProtectKernelTunables = true;
+        ProtectProc = "invisible";
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RestrictAddressFamilies = [
+          "AF_UNIX"
+          "AF_INET"
+          "AF_INET6"
+          "AF_NETLINK"
+        ];
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = "~@mount @debug @module @raw-io @reboot @swap";
+        IPAddressDeny = "any";
+        IPAddressAllow = "localhost";
 
         StandardOutput = "journal";
         StandardError = "journal";

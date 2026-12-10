@@ -114,6 +114,8 @@ in
       startLimitBurst = mkForce 5;
       serviceConfig = {
         ExecStartPre = bindPreflight;
+        PrivateIPC = true;
+        UMask = "0077";
         Restart = "on-failure";
         RestartSec = "5s";
         TimeoutStartSec = "30s";

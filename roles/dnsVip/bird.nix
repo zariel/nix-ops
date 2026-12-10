@@ -11,6 +11,25 @@ let
 in
 {
   config = mkIf cfg.enable {
+    systemd.services.bird.serviceConfig = {
+      NoNewPrivileges = true;
+      PrivateIPC = true;
+      ProtectSystem = mkForce "strict";
+      ProtectClock = true;
+      ProtectHostname = true;
+      ProtectKernelLogs = true;
+      ProtectKernelModules = true;
+      ProtectProc = "invisible";
+      LockPersonality = true;
+      RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6 AF_NETLINK";
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      RestrictSUIDSGID = true;
+      SystemCallArchitectures = "native";
+      # The health check connects to BIRD's group-accessible control socket.
+      UMask = "0007";
+    };
+
     services.bird = {
       config = ''
         router id ${cfg.nodeIp};

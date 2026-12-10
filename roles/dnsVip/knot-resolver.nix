@@ -64,7 +64,33 @@ in
     systemd.services.knot-resolver = {
       requires = [ "nftables.service" ];
       after = [ "nftables.service" ];
-      serviceConfig.Slice = "dns-critical.slice";
+      serviceConfig = {
+        Slice = "dns-critical.slice";
+        NoNewPrivileges = true;
+        PrivateDevices = true;
+        PrivateIPC = true;
+        PrivateTmp = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ProtectClock = true;
+        ProtectControlGroups = true;
+        ProtectHostname = true;
+        ProtectKernelLogs = true;
+        ProtectKernelModules = true;
+        ProtectKernelTunables = true;
+        ProtectProc = "invisible";
+        LockPersonality = true;
+        RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6 AF_NETLINK";
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = "~@mount @debug @module @raw-io @reboot @swap";
+        UMask = "0077";
+        CacheDirectoryMode = lib.mkForce "0750";
+        RuntimeDirectoryMode = lib.mkForce "0750";
+        StateDirectoryMode = lib.mkForce "0750";
+      };
     };
   };
 }
