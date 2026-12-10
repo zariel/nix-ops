@@ -1,4 +1,9 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.dnsVip;
@@ -27,6 +32,7 @@ in
           size-max = "128M";
         };
         dnssec.enable = true;
+        monitoring.metrics = "always";
         local-data.rules = [
           {
             name = [
@@ -65,6 +71,8 @@ in
       requires = [ "nftables.service" ];
       after = [ "nftables.service" ];
       serviceConfig = {
+        # Grant the scraping group access to this socket without opening the cache.
+        ExecStartPost = "${pkgs.acl}/bin/setfacl -m g:knot-resolver:rw /run/knot-resolver/kres-api.sock";
         Slice = "dns-critical.slice";
         NoNewPrivileges = true;
         PrivateDevices = true;

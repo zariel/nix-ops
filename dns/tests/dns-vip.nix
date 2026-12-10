@@ -1,6 +1,25 @@
 { pkgs }:
 
 let
+  writeReceiver = pkgs.writeText "dns-test-remote-write.py" ''
+    import base64
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            auth = base64.b64encode(b"dns-metrics-writer:vm-test-password").decode()
+            if self.path != "/api/v1/write" or self.headers.get("Authorization") != f"Basic {auth}":
+                self.send_error(403)
+                return
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if not body:
+                self.send_error(400)
+                return
+            self.send_response(204)
+            self.end_headers()
+
+    HTTPServer(("0.0.0.0", 8480), Receiver).serve_forever()
+  '';
   signedZone = pkgs.runCommand "dns-vip-test-zone" { nativeBuildInputs = [ pkgs.bind ]; } ''
     mkdir -p "$out"
     origin=resolver-test.example.net.
@@ -51,6 +70,10 @@ pkgs.testers.runNixOSTest {
           ipv4Addresses = [ "192.0.2.53" ];
           nodeIp = "10.254.53.0";
           bgpPeerIp = "10.254.53.1";
+        };
+        services.vmagent.remoteWrite = {
+          url = "http://10.254.53.1:8480/api/v1/write";
+          basicAuthPasswordFile = toString (pkgs.writeText "dns-test-write-password" "vm-test-password");
         };
         services.knot-resolver.settings = {
           dnssec.trust-anchors-files = [
@@ -106,6 +129,11 @@ pkgs.testers.runNixOSTest {
     client =
       { lib, ... }:
       {
+        systemd.services.test-remote-write = {
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig.ExecStart = "${lib.getExe pkgs.python3} ${writeReceiver}";
+        };
+
         networking.interfaces.eth1.ipv4.addresses = lib.mkForce [
           {
             address = "10.254.53.1";
@@ -189,6 +217,15 @@ pkgs.testers.runNixOSTest {
         client.wait_until_succeeds("${pkgs.curl}/bin/curl --interface 10.254.53.1 --fail --silent http://10.254.53.0:5383/metrics >/dev/null")
         for port in [4000, 9598]:
             dns.wait_until_succeeds("${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:" + str(port) + "/metrics >/dev/null")
+
+    with subtest("Node-local vmagent scrapes Knot over its socket and authenticates remote write"):
+        dns.wait_for_unit("vmagent.service")
+        dns.wait_until_succeeds(
+            "${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:8429/api/v1/targets | "
+            "${pkgs.jq}/bin/jq -e '.data.activeTargets[] | select(.labels.job == \"knot-resolver\" and .health == \"up\")'",
+            timeout=60,
+        )
+        client.wait_until_succeeds("journalctl -u test-remote-write.service | grep -F 'POST /api/v1/write HTTP/1.1\" 204'", timeout=60)
 
     with subtest("Both public lookup paths use DNSSEC validation and preserve filtering"):
         # Give a local test client an address in the filtered trusted subnet.

@@ -16,6 +16,7 @@ in
     ./bind.nix
     ./blocky.nix
     ./knot-resolver.nix
+    ./vmagent.nix
     ./dnsdist.nix
     ./bird.nix
     ./dns-ha.nix
