@@ -63,7 +63,7 @@ each VIP with `dig @<vip> gateway.cbannister.casa +short` and
 
 Update client DNS settings and any address-specific firewall rules before
 removing the old address from the list. The fabric forwarding rule in
-`systems/trusted-backup/routing.nix` already permits the private VIP through
+`infra/systems/trusted-backup/routing.nix` already permits the private VIP through
 its `10.0.0.0/8` destination range. Removing an address removes its interface
 assignment, DNS listener, and BGP announcement after deployment.
 
@@ -157,7 +157,15 @@ and restart from disk until the zones' 30-day SOA expiry interval elapses withou
 a successful refresh. Static forward zones and the VIP health check remain
 independent of gateway DNS.
 
-Hardcoded reverse zone files are removed, including the obsolete `10.1.8.0/24`
+The replica behaviour described in this section is off by default. Until the
+NixOS gateway serves DHCP, the DNS VMs keep the static reverse zones, the
+`10.5.0.0/24` cache network and the unchanged dnsdist routing, so they deploy
+without the gateway. Setting `services.dnsVip.dhcpReplicas.enable` on the
+DNS VMs at cutover switches them to the replicas and removes the static
+reverse zones from bind, apart from the OOB zone, and from dnsdist routing.
+The `dhcp-dns` VM test enables it.
+
+On a replica node the hardcoded reverse zone files are not used, including the obsolete `10.1.8.0/24`
 zone. PTR records follow active DHCPv4 leases, including reservations; static
 addresses and inactive reservations are not published. See
 [DHCP DNS operations](gateway.md#dhcp-dns) for names, rollout, persistence and
@@ -272,7 +280,7 @@ roles/dnsVip/
         ├── db.cbannister.casa       # Home domain zone
         └── db.unifi                 # Unifi zone
 
-systems/
+infra/systems/
 ├── dns1/default.nix                 # nodeIp: 10.254.53.0
 ├── dns2/default.nix                 # nodeIp: 10.254.53.2
 └── dns3/default.nix                 # nodeIp: 10.254.53.4
@@ -291,7 +299,7 @@ zone for its backend health check.
 Run the DNS VIP integration test with:
 
 ```bash
-nix build .#checks.x86_64-linux.dns-vip
+nix build ./infra#checks.x86_64-linux.dns-vip
 ```
 
 The test boots a DNS node and a BGP peer/client. It checks UDP and TCP queries,

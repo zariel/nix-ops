@@ -200,7 +200,7 @@ would have given VyOS a second connected route for VLAN 100's prefix on the
 wrong wire, so the address was removed on 2026-11-22. VyOS gets no OOB address
 and keeps `eth4` disabled although it is cabled: it is the system being
 replaced, and a rollback to it uses PiKVM. The NixOS
-gateway (`systems/gateway` on the `nixos-gateway` branch) configures `rescue0`
+gateway (`infra/systems/gateway` on the `nixos-gateway` branch) configures `rescue0`
 as described here.
 
 ## NetBox records

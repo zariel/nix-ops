@@ -49,7 +49,7 @@ WAN state is not a condition, because the backup has no WAN either.
   Kea D2 updates lease records in the gateway's BIND primary. The three DNS VMs
   serve persistent secondary copies through the DNS VIP.
   Reservations are ordinary Nix entries
-  in `systems/gateway/reservations.nix`, grouped by subnet: `name = [ "MAC" "IP" ];`.
+  in `infra/systems/gateway/reservations.nix`, grouped by subnet: `name = [ "MAC" "IP" ];`.
   All 53 live reservations are included, including MACs used in different VLANs.
 - Chrony, node-exporter, FRR, Matchbox 0.11.0 and the discovery reflector run
   as native systemd services. There are no application containers on this
@@ -160,7 +160,7 @@ the separate OS installation and cutover described below.
 
 ## Service isolation and resource limits
 
-`systems/gateway/hardening.nix` supplements the pinned NixOS and systemd unit
+`infra/systems/gateway/hardening.nix` supplements the pinned NixOS and systemd unit
 defaults. `sandbox.nix` defines the common restrictions for gateway-owned units:
 no privilege escalation, read-only system files, private temporary files and
 devices, blocked namespace creation, syscall filtering and native-only syscall
@@ -313,7 +313,7 @@ Neither alternative eliminates a link interruption when recreating a bond or VLA
 
 The `discovery-reflector` unit runs netflector 0.17.1, packaged in
 `packages/netflector`, for both mDNS and Roon discovery. Its configuration is
-generated in `systems/gateway/services.nix`; the build rejects one that
+generated in `infra/systems/gateway/services.nix`; the build rejects one that
 `netflector --check-config` refuses, such as two entries that could reflect the
 same packet. netflector captures and re-emits through packet sockets, which
 bypass nftables, so the firewall holds no mDNS or Roon discovery allowances; the
@@ -360,7 +360,7 @@ is; a client listening on the port receives either.
 
 ## Firewall maintenance
 
-Edit `systems/gateway/firewall-policy.nix` for zones, named address/port sets,
+Edit `infra/systems/gateway/firewall-policy.nix` for zones, named address/port sets,
 and zone-to-zone permissions. `local` means the gateway itself. Entries such as
 `ipv4.trusted.to.local` permit traffic from trusted clients to the gateway.
 The policy imports `addressSet`, `portSet` and `setRef` from

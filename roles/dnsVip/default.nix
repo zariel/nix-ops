@@ -64,6 +64,8 @@ in
       description = "BGP autonomous system number used by the upstream peer";
     };
 
+    dhcpReplicas.enable = mkEnableOption "replicas of the NixOS gateway's DHCP zones in place of the static reverse zones";
+
     kubernetesDomains = mkOption {
       type = types.nonEmptyListOf types.str;
       default = [

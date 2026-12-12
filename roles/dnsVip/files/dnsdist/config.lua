@@ -157,11 +157,13 @@ addAction(QNameSuffixRule('mask-h2.icloud.com'), ERCodeAction(DNSRCode.NXDOMAIN)
 -- send anything from k8s to cloudflare
 
 
--- Lease names and reverse zones are answered from this node's local replicas.
-addAction(@DHCP_ZONES@, PoolAction('bind'))
+@REVERSE_ZONE_ROUTING@
 
--- OOB devices are statically addressed; their reverse zone is static in bind.
-addAction('254.1.10.in-addr.arpa', PoolAction('bind'))
+-- ROCK mounts its music share by the NAS's private DNS name.
+addAction(
+    AndRule({NetmaskGroupRule('10.1.4.10/32'), QNameRule('nas.cbannister.casa.')}),
+    PoolAction('bind')
+)
 
 -- guest, iot and roon straight to cloudflare
 addAction({"192.168.2.0/24", "10.1.3.0/24", "10.1.4.0/24"}, PoolAction("cloudflare"))
