@@ -145,6 +145,25 @@ pkgs.testers.runNixOSTest {
     for node in replicas:
         answer(node, f"-x {recovered}", "recovered.trusted.dhcp.cbannister.casa.")
 
+    # Leases imported at cutover meet an empty zone: Kea sends no update for
+    # them until they renew, and the renewal must then publish both directions.
+    imported = "10.1.1.231"
+    imported_name = "host-10-1-1-231.servers.dhcp.cbannister.casa."
+    router.succeed("systemctl stop kea-dhcp4-server")
+    router.succeed("head -1 /var/lib/kea/dhcp4.leases | grep -F 'address,hwaddr,client_id,valid_lifetime,expire,subnet_id,fqdn_fwd,fqdn_rev,hostname,state,user_context,pool_id'")
+    expire = int(router.succeed("date +%s")) + 28800
+    router.succeed(f"echo '{imported},02:00:00:00:00:03,,28800,{expire},10,0,0,,0,,0' >> /var/lib/kea/dhcp4.leases")
+    router.succeed(f"echo '{{\"ip\": \"{imported}\", \"server\": \"10.1.1.1\"}}' > /tmp/imported.json")
+    router.succeed("systemctl start kea-dhcp4-server")
+    router.wait_for_unit("kea-dhcp4-server.service")
+    router.sleep(5)
+    for node in replicas:
+        node.succeed(f"dig @127.0.53.10 -x {imported} +norecurse | grep 'status: NXDOMAIN'")
+    assert lease("servers", "02:00:00:00:00:03", "-", "renew", state="imported") == imported
+    for node in replicas:
+        answer(node, f"-x {imported}", imported_name)
+        answer(node, f"{imported_name} A", imported)
+
     # Primary and one serving VM can disappear without affecting other readers.
     router.shutdown()
     dns3.succeed("systemctl stop bind")
