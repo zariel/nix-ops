@@ -2,16 +2,9 @@
   config,
   pkgs,
   osConfig,
-  nixpkgs-discord,
   ...
 }:
 let
-  # FIXME: Use pkgs.discord and remove the nixpkgs-discord input once nixpkgs-unstable contains 7bdf9f8 (nixpkgs#596428).
-  discord =
-    (import nixpkgs-discord {
-      inherit (pkgs.stdenv.hostPlatform) system;
-      config.allowUnfree = true;
-    }).discord;
   protonGeBin10 = pkgs.callPackage ../pkgs/proton-ge-bin-10.nix { };
   goverlay = pkgs.goverlay.override {
     lazarus-qt6 = pkgs.lazarus-qt6.overrideAttrs (oldAttrs: {
