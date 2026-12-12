@@ -241,7 +241,9 @@ pkgs.testers.runNixOSTest {
         client.succeed(
             "dig @192.0.2.53 blocky-healthcheck.invalid A +tries=1 +time=2 | grep 'status: NXDOMAIN'"
         )
-        client.fail("dig @10.254.53.0 localhost. A +tries=1 +time=1")
+        client.succeed(
+            "dig @10.254.53.0 valid.resolver-test.example.net A +tries=1 +time=1 | grep 'status: REFUSED'"
+        )
 
     with subtest("Resolver egress cannot reach a LAN authority"):
         dns.succeed(
