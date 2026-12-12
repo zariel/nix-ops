@@ -194,10 +194,15 @@ in
   services.displayManager.defaultSession = "niri-uwsm";
   services.displayManager.sddm = {
     enable = true;
-    wayland.enable = true; # Enable Wayland for better VRR support
+    wayland = {
+      enable = true;
+      # Work around the invisible greeter cursor with Weston (SDDM #2214).
+      compositor = "kwin";
+    };
     # Match Niri's scale on the 4K monitor.
-    settings.General.GreeterEnvironment = "QT_SCALE_FACTOR=1.5";
+    settings.General.GreeterEnvironment = "QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_SCALE_FACTOR=1.5";
   };
+  services.gnome.gnome-keyring.enable = true;
   catppuccin = {
     autoEnable = true;
     enable = true;
