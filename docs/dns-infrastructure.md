@@ -95,7 +95,7 @@ DNSdist performs "lazy" health checks on backends:
 
 **Routing Rules** (processed in order):
 1. `resolver.arpa` → NODATA. The iCloud Private Relay mask names → NXDOMAIN.
-2. Configured reverse DNS zones and the Roon NAS exception → Bind.
+2. DHCP lease and reverse zones, the OOB reverse zone and the Roon NAS exception → Bind.
 3. IPv4 Guest, IoT and Roon subnets → Knot Resolver.
 4. `unifi` and `cbannister.casa` → Bind. `cbannister.xyz` and `rociobolanos.com` → K8s.
 5. Trusted and WireGuard clients → Blocky, with SERVFAIL if the Blocky pool is unavailable.
