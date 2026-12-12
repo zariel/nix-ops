@@ -39,7 +39,10 @@ in
 
     consoleLogLevel = 3;
     kernelPackages = pkgs.linuxPackages_latest;
-    kernelModules = [ "nct6775" ];
+    kernelModules = [
+      "nct6775"
+      "vhost_vsock"
+    ];
     kernelParams = [
       "split_lock_detect=off"
       # "amdgpu.freesync_video=1" # Enable FreeSync for video playback
@@ -330,6 +333,7 @@ in
   systemd.tmpfiles.rules = lib.mkAfter [
     "q /tmp 1777 root root 2d"
     "d /var/cache/ccache 0770 root nixbld -"
+    "d /var/lib/libvirt/images 0711 root root -"
     "d /var/lib/nix-remote-builder 0700 root root -"
     "d /srv/steam-library 2775 root steam -"
     "d /srv/steam-library/steamapps 2775 root steam -"
