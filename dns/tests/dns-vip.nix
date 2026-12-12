@@ -2,13 +2,11 @@
 
 let
   writeReceiver = pkgs.writeText "dns-test-remote-write.py" ''
-    import base64
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
     class Receiver(BaseHTTPRequestHandler):
         def do_POST(self):
-            auth = base64.b64encode(b"dns-metrics-writer:vm-test-password").decode()
-            if self.path != "/api/v1/write" or self.headers.get("Authorization") != f"Basic {auth}":
+            if self.path != "/api/v1/write" or self.headers.get("Authorization"):
                 self.send_error(403)
                 return
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
@@ -71,10 +69,8 @@ pkgs.testers.runNixOSTest {
           nodeIp = "10.254.53.0";
           bgpPeerIp = "10.254.53.1";
         };
-        services.vmagent.remoteWrite = {
-          url = "http://10.254.53.1:8480/api/v1/write";
-          basicAuthPasswordFile = toString (pkgs.writeText "dns-test-write-password" "vm-test-password");
-        };
+        services.vmagent.remoteWrite.url = "http://10.254.53.1:8480/api/v1/write";
+        services.prometheus.exporters.node.enable = true;
         services.knot-resolver.settings = {
           dnssec.trust-anchors-files = [
             {
@@ -218,11 +214,11 @@ pkgs.testers.runNixOSTest {
         for port in [4000, 9598]:
             dns.wait_until_succeeds("${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:" + str(port) + "/metrics >/dev/null")
 
-    with subtest("Node-local vmagent scrapes Knot over its socket and authenticates remote write"):
+    with subtest("Node-local vmagent scrapes all DNS node exporters and writes without credentials"):
         dns.wait_for_unit("vmagent.service")
         dns.wait_until_succeeds(
             "${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:8429/api/v1/targets | "
-            "${pkgs.jq}/bin/jq -e '.data.activeTargets[] | select(.labels.job == \"knot-resolver\" and .health == \"up\")'",
+            "${pkgs.jq}/bin/jq -e '[.data.activeTargets[] | select(.health == \"up\") | .labels.job] | sort == [\"blocky\", \"dnsdist\", \"knot-resolver\", \"node-exporter\"]'",
             timeout=60,
         )
         client.wait_until_succeeds("journalctl -u test-remote-write.service | grep -F 'POST /api/v1/write HTTP/1.1\" 204'", timeout=60)

@@ -322,19 +322,16 @@ Blocky uses a local test denylist so the test needs no external DNS services.
 ## Monitoring
 
 ### Metrics
-- **DNSdist**: Prometheus metrics on `http://<node-ip>:5383/metrics`
-- **Blocky**: Prometheus metrics on `http://<node-ip>:4000/metrics`
-- **Knot Resolver**: Node-local vmagent scrapes `/metrics/prometheus` over `/run/knot-resolver/kres-api.sock` and writes the `knot-resolver` job to VictoriaMetrics via the internal HTTPS gateway. Its scrape status is at `http://127.0.0.1:8429/targets` on each node.
+- **Node-local vmagent**: Scrapes Blocky, dnsdist, node_exporter and Knot Resolver, then writes through the internal VMAuth VIP. Knot is scraped over `/run/knot-resolver/kres-api.sock`. Check all four jobs at `http://127.0.0.1:8429/targets` on each node.
+- **DNS VIP probes**: Kubernetes blackbox probes query the VIP from the client side of the path. DNS node exporter samples that stop arriving trigger `DNSNodeMetricsMissing` after the absence persists.
 - **Vector**: Ships structured journal events to VictoriaLogs and exports internal metrics on `http://<node-ip>:9598/metrics`
 - **Health Check**: Logs to systemd journal (`journalctl -u dns-healthcheck`)
 
-The `holywoo` VictoriaMetrics cluster generates a Basic Auth password in the
-`dns-metrics-writer` Secret in the `monitoring` namespace. Provision its
-`password` field on each DNS node at `/etc/vmagent/knot-remote-write-password`,
-owned by root with mode `0400`, using a secure channel. Start `vmagent.service`
-after installing the credential. Replace the file and restart vmagent on each
-node when rotating the password. The agent buffers pending writes on disk in
-`/var/cache/vmagent` while the cluster is unavailable.
+The internal VMAuth VIP at `10.45.0.26:8427` accepts traffic from the three DNS
+VM source IPs. VMAuth routes `/api/v1/write` to tenant 0. The DNS nodes use
+plain HTTP on this internal path and require no write credentials. The agent
+buffers pending writes on disk in `/var/cache/vmagent` while the cluster is
+unavailable.
 
 ### Health Check Logs
 ```bash
