@@ -10,13 +10,6 @@ with lib;
 let
   cfg = config.services.dnsVip;
   dhcpDns = import ../dhcp-dns/settings.nix { inherit lib; };
-  reverseZoneRouting =
-    if cfg.dhcpReplicas.enable then
-      replaceStrings [ "@DHCP_ZONES@" ] [ (generators.toLua { multiline = false; } dhcpDns.zones) ] (
-        removeSuffix "\n" (builtins.readFile ./files/dnsdist/reverse-replicas.lua)
-      )
-    else
-      removeSuffix "\n" (builtins.readFile ./files/dnsdist/reverse-static.lua);
   kubernetesDomains = generators.toLua { multiline = false; } cfg.kubernetesDomains;
   kubernetesHealthCheckDomain = builtins.toJSON "${builtins.head cfg.kubernetesDomains}.";
   dnsdistConfig =
@@ -24,12 +17,12 @@ let
       [
         "@KUBERNETES_DOMAINS@"
         "@KUBERNETES_HEALTH_CHECK_DOMAIN@"
-        "@REVERSE_ZONE_ROUTING@"
+        "@DHCP_ZONES@"
       ]
       [
         kubernetesDomains
         kubernetesHealthCheckDomain
-        reverseZoneRouting
+        (generators.toLua { multiline = false; } dhcpDns.zones)
       ]
       (builtins.readFile ./files/dnsdist/config.lua);
   dnsdistConfigPath = pkgs.writeText "dnsdist.conf" dnsdistConfig;

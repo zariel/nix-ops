@@ -157,7 +157,11 @@ addAction(QNameSuffixRule('mask-h2.icloud.com'), ERCodeAction(DNSRCode.NXDOMAIN)
 -- send anything from k8s to cloudflare
 
 
-@REVERSE_ZONE_ROUTING@
+-- Lease names and reverse zones are answered from this node's local replicas.
+addAction(@DHCP_ZONES@, PoolAction('bind'))
+
+-- OOB devices are statically addressed; their reverse zone is static in bind.
+addAction('254.1.10.in-addr.arpa', PoolAction('bind'))
 
 -- ROCK mounts its music share by the NAS's private DNS name.
 addAction(

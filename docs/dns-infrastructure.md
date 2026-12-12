@@ -149,25 +149,19 @@ Key points:
   - Reverse zones for `10.1.0.0/24`, `10.1.1.0/24`, `10.1.2.0/24`,
     `10.1.3.0/24`, `10.1.4.0/24` and `192.168.2.0/24` (secondaries)
 
-The gateway runs the writable BIND primary for DHCP zones at `10.5.0.53`.
-Kea D2 updates it using a SOPS-managed local TSIG credential. Each DNS VM stores its secondary
-zones and journals under `/var/lib/bind` and answers locally. Queries are not
-forwarded to the gateway. During a gateway outage, each VM can continue serving
-and restart from disk until the zones' 30-day SOA expiry interval elapses without
-a successful refresh. Static forward zones and the VIP health check remain
+The writable BIND primary for the DHCP zones is at `10.5.0.53`. Until cutover it is
+the `dhcp-dns` container on the VyOS gateway, which dhcpd updates by DDNS with a local
+TSIG key; the NixOS gateway takes over the same address, zones and key name, where Kea D2
+updates it. Each DNS VM stores its secondary zones and journals under `/var/lib/bind` and
+answers locally. Queries are not forwarded to the gateway. During a gateway outage, each
+VM can continue serving and restart from disk until the zones' 30-day SOA expiry interval
+elapses without a successful refresh. Static forward zones and the VIP health check remain
 independent of gateway DNS.
 
-The replica behaviour described in this section is off by default. Until the
-NixOS gateway serves DHCP, the DNS VMs keep the static reverse zones, the
-`10.5.0.0/24` cache network and the unchanged dnsdist routing, so they deploy
-without the gateway. Setting `services.dnsVip.dhcpReplicas.enable` on the
-DNS VMs at cutover switches them to the replicas and removes the static
-reverse zones from bind, apart from the OOB zone, and from dnsdist routing.
-The `dhcp-dns` VM test enables it.
-
-On a replica node the hardcoded reverse zone files are not used, including the obsolete `10.1.8.0/24`
-zone. PTR records follow active DHCPv4 leases, including reservations; static
-addresses and inactive reservations are not published. See
+No reverse zone is hardcoded except the OOB zone, so the obsolete `10.1.8.0/24` zone is
+gone. PTR records follow active DHCPv4 leases, including reservations; static
+addresses and inactive reservations are not published, and a host's name appears when its
+lease next commits. See
 [DHCP DNS operations](gateway.md#dhcp-dns) for names, rollout, persistence and
 verification commands.
 

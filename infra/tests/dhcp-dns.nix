@@ -7,7 +7,6 @@ let
       enable = true;
       nodeIp = builtins.elemAt dns.replicas index;
       bgpPeerIp = "10.254.254.1";
-      dhcpReplicas.enable = true;
     };
     # Exercise BIND and the production query routing without external BGP peers.
     services.bird.enable = lib.mkForce false;
