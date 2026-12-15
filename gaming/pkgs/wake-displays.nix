@@ -1,5 +1,6 @@
 {
   writeShellApplication,
+  coreutils,
   libdrm,
   niri,
   systemd,
@@ -8,32 +9,57 @@
 writeShellApplication {
   name = "wake-displays";
   runtimeInputs = [
+    coreutils
     libdrm
     niri
     systemd
     gnused
   ];
   text = ''
+    gpu=0000:03:00.0
+
+    # Reading cached connector status leaves a suspended GPU asleep.
+    display_connected() {
+      local status
+      for status in /sys/bus/pci/devices/"$gpu"/drm/card*/card*-*/status; do
+        if [[ -r "$status" && $(< "$status") == connected ]]; then
+          return 0
+        fi
+      done
+      return 1
+    }
+
+    # Opening the DRM card resumes amdgpu and queries its connectors.
+    probe_displays() {
+      timeout -k 2s 10s modetest -M amdgpu -D "pci:$gpu" -c > /dev/null
+    }
+
     case "''${1-}" in
-      --if-disconnected)
-        # Reading connector status does not wake the GPU. Ordinary mouse and
-        # keyboard activity should only probe when all displays are missing.
-        for status in /sys/bus/pci/devices/0000:03:00.0/drm/card*/card*-*/status; do
-          if [[ -r "$status" && $(< "$status") == connected ]]; then
-            exit 0
+      --wait-for-display)
+        delay=2
+        until display_connected; do
+          probe_displays || echo "Display probe failed, retrying" >&2
+          if display_connected; then
+            break
           fi
+          sleep "$delay"
+          delay=$((delay < 8 ? delay * 2 : 15))
         done
+        exit 0
+        ;;
+      --if-disconnected)
+        if display_connected; then
+          exit 0
+        fi
         ;;
       "") ;;
       *)
-        echo "usage: wake-displays [--if-disconnected]" >&2
+        echo "usage: wake-displays [--if-disconnected|--wait-for-display]" >&2
         exit 2
         ;;
     esac
 
-    # Opening the DRM card resumes amdgpu through the driver's runtime PM
-    # callback, then queries its connectors. Closing it allows sleep again.
-    modetest -M amdgpu -D pci:0000:03:00.0 -c > /dev/null
+    probe_displays
 
     # Also work from SSH, where the compositor's environment is not inherited.
     if [[ -z ''${NIRI_SOCKET-} ]]; then

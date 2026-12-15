@@ -13,6 +13,7 @@
 let
   gamemodeSteamCompat = import ./pkgs/gamemode-steam-compat.nix { inherit pkgs; };
   protonGeBin10 = pkgs.callPackage ./pkgs/proton-ge-bin-10.nix { };
+  wakeDisplays = pkgs.callPackage ./pkgs/wake-displays.nix { };
   toml = pkgs.formats.toml { };
 in
 {
@@ -200,6 +201,13 @@ in
     # Match Niri's scale on the 4K monitor.
     settings.General.GreeterEnvironment = "QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_SCALE_FACTOR=1.5";
   };
+
+  # A greeter started without a monitor can stay grey after the KVM returns.
+  # Wait in the Type=simple main process so graphical.target can still start.
+  systemd.services.display-manager.script = lib.mkBefore ''
+    ${wakeDisplays}/bin/wake-displays --wait-for-display
+  '';
+
   services.gnome.gnome-keyring.enable = true;
   catppuccin = {
     autoEnable = true;
