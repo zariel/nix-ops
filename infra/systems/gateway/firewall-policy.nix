@@ -660,6 +660,24 @@ in
         dport = 9100;
         comment = "AM6B host metrics";
       })
+      (tcp {
+        saddr = setRef "transit_pods";
+        daddr = "10.1.3.16";
+        dport = [
+          6466
+          6467
+        ];
+        comment = "Android TV Remote on Shield";
+      })
+      (tcp {
+        saddr = setRef "transit_pods";
+        daddr = "10.1.3.54";
+        dport = [
+          8080
+          9090
+        ];
+        comment = "Kodi JSON-RPC on AM6B";
+      })
     ];
     transit.to.trusted = [
       (tcp {

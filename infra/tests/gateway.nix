@@ -253,14 +253,22 @@ pkgs.testers.runNixOSTest {
     router.fail("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.2.70:444")
     router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.2.70:443")
 
-    # Home Assistant uses its direct AV interface. Routed pods only need metrics.
-    for port in (8080, 9100):
-        router.succeed(f"ip netns exec iot python -m http.server {port} --bind 10.1.3.54 >/tmp/am6b-{port}.log 2>&1 &")
-        router.wait_until_succeeds(f"ip netns exec trusted curl -fsS --max-time 2 http://10.1.3.54:{port}")
-        router.fail(f"ip netns exec untrusted curl -fsS --max-time 2 http://10.1.3.54:{port}")
-    router.wait_until_succeeds("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.3.54:9100")
-    router.fail("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.3.54:8080")
-    router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.3.54:9100")
+    # Listeners on both hosts catch rules that pool their allowed ports.
+    for address, allowed, blocked in (
+        ("10.1.3.16", (6466, 6467), 8080),
+        ("10.1.3.54", (8080, 9090, 9100), 6466),
+    ):
+        for port in (*allowed, blocked):
+            router.succeed(f"ip netns exec iot python -m http.server {port} --bind {address} >/tmp/av-{address}-{port}.log 2>&1 &")
+            router.wait_until_succeeds(f"ip netns exec trusted curl -fsS --max-time 2 http://{address}:{port}")
+            probe = f"ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://{address}:{port}"
+            if port == blocked:
+                router.fail(probe)
+            else:
+                router.succeed(probe)
+        for port in allowed:
+            router.fail(f"ip netns exec untrusted curl -fsS --max-time 2 http://{address}:{port}")
+            router.fail(f"ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://{address}:{port}")
 
     # Certificate uploads and the UniFi controller must be reachable only from routed pods.
     for zone, address in (("lan", "10.1.0.23"), ("servers", "10.1.1.30")):
