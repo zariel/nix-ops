@@ -136,6 +136,10 @@ pkgs.testers.runNixOSTest {
             prefixLength = 31;
           }
           {
+            address = "10.45.0.55";
+            prefixLength = 32;
+          }
+          {
             address = "192.0.2.54";
             prefixLength = 32;
           }
@@ -146,9 +150,20 @@ pkgs.testers.runNixOSTest {
           ipv4Only = true;
           listenOn = [
             "192.0.2.54"
+            "10.45.0.55"
             "10.254.53.1"
           ];
           zones = {
+            "cbannister.xyz" = {
+              master = true;
+              file = pkgs.writeText "dns-vip-media-zone" ''
+                $TTL 60
+                @ IN SOA ns hostmaster 1 60 60 3600 60
+                @ IN NS ns
+                ns IN A 10.45.0.55
+                silo IN A 10.45.0.11
+              '';
+            };
             "resolver-test.example.net" = {
               master = true;
               file = "${signedZone}/zone";
@@ -204,6 +219,11 @@ pkgs.testers.runNixOSTest {
 
     with subtest("Initial VIP remains usable"):
         check_vip("192.0.2.53")
+
+    with subtest("AV reaches the cluster DNS view through the resolver VIP"):
+        dns.succeed("ip route add 10.45.0.55/32 via 10.254.53.1")
+        dns.succeed("ip addr add 10.1.3.16/32 dev lo")
+        dns.wait_until_succeeds("dig -b 10.1.3.16 @192.0.2.53 silo.cbannister.xyz A +short +tries=1 +time=2 | grep -Fx 10.45.0.11")
 
     with subtest("The hardened health check runs without root and metrics remain accessible"):
         dns.succeed(

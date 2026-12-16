@@ -130,6 +130,9 @@ addAction(QNameSuffixRule('resolver.arpa'), RCodeAction(DNSRCode.NOERROR))
 addAction(QNameSuffixRule('mask.icloud.com'), ERCodeAction(DNSRCode.NXDOMAIN))
 addAction(QNameSuffixRule('mask-h2.icloud.com'), ERCodeAction(DNSRCode.NXDOMAIN))
 
+-- Appliances have no access to private zones or split-horizon answers.
+addAction({"10.1.31.0/24", "10.1.50.0/24"}, PoolAction("recursive"))
+
 -- Lease names and reverse zones are answered from this node's local replicas.
 addAction(@DHCP_ZONES@, PoolAction('bind'))
 
@@ -142,8 +145,8 @@ addAction(
     PoolAction('bind')
 )
 
--- Guest, IoT and Roon bypass Blocky filtering.
-addAction({"192.168.2.0/24", "10.1.3.0/24", "10.1.4.0/24"}, PoolAction("recursive"))
+-- Guest and Roon bypass the private application zones.
+addAction({"192.168.2.0/24", "10.1.4.0/24"}, PoolAction("recursive"))
 
 -- addAction('plex.cbannister.xyz', SpoofAction('10.45.0.20'))
 
@@ -168,7 +171,7 @@ addAction(
     RCodeAction(DNSRCode.SERVFAIL)
 )
 
--- iot
+-- AV uses split DNS above and unfiltered recursion for other names.
 addAction({
     "10.1.3.0/24",
     "fd74:f571:d3bd:40::/64",

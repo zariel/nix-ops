@@ -36,19 +36,23 @@ let
       "wg01"
     ];
     guest = [ "bond0.30" ];
+    untrusted = [ "bond0.31" ];
+    automation = [ "bond0.50" ];
     iot = [ "bond0.40" ];
     roon = [ "bond0.60" ];
     thread = [ "bond0.1100" ];
     matter = [ "bond0.1101" ];
     transit = [ "bond0.3001" ];
   };
-  # ROON is IPv4-only, so all of its IPv6 pairs are denied.
+  # Exclude IPv4-only VLANs from generic IPv6 permissions.
   internalIpv6 =
     lib.filter (
       zone:
       !builtins.elem zone [
         "wan"
         "roon"
+        "automation"
+        "untrusted"
       ]
     ) (builtins.attrNames zones)
     ++ [ "local" ];
@@ -210,9 +214,8 @@ in
       "10.1.2.14"
     ];
     airplay_targets = addressSet [ "10.1.3.14" ];
-    k8s_ingress = addressSet [ "10.45.0.10" ];
+    k8s_ingress = addressSet [ "10.45.0.11" ];
     k8s_ingress_clients = addressSet [ "10.1.3.16" ];
-    k8s_jellyfin = addressSet [ "10.45.0.21" ];
     k8s_plex = addressSet [ "10.45.0.20" ];
     nfs_clients = addressSet [
       "10.1.1.31"
@@ -267,6 +270,25 @@ in
 
   # Omitted zone pairs are denied. Rules within a pair are evaluated in order.
   ipv4 = withPings {
+    untrusted.to.local = [
+      dhcp
+      ntp4
+    ];
+    untrusted.to.transit = [ dns4 ];
+    untrusted.to.wan = [ accept ];
+    automation.to.local = [
+      dhcp
+      ntp4
+    ];
+    automation.to.transit = [ dns4 ];
+    transit.to.automation = [
+      (tcp {
+        saddr = setRef "transit_pods";
+        daddr = builtins.elemAt (import ./reservations.nix).automation.levoit-purifier 1;
+        dport = 6053;
+        comment = "Levoit ESPHome API";
+      })
+    ];
     guest.to.local = [ dhcp ];
     guest.to.transit = [ dns4 ];
     guest.to.wan = [ accept ];
@@ -283,27 +305,14 @@ in
         comment = "Multicast membership";
       }
     ];
-    iot.to.servers = [
-      (tcp {
-        daddr = setRef "k8s_plex";
-        dport = 32400;
-        saddr = setRef "plex_clients";
-        comment = "Plex";
-      })
-      (tcpUdp {
-        daddr = setRef "k8s_jellyfin";
-        saddr = setRef "plex_clients";
-        comment = "Jellyfin";
-      })
+    iot.to.transit = [
+      dns4
       (tcp {
         daddr = setRef "k8s_ingress";
         dport = setRef "ingress_ports";
         saddr = setRef "k8s_ingress_clients";
         comment = "HTTPS ingress";
       })
-    ];
-    iot.to.transit = [
-      dns4
       (tcp {
         daddr = setRef "k8s_plex";
         dport = 32400;

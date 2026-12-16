@@ -17,6 +17,14 @@ let
       addresses = [ "192.168.2.1/24" ];
       mtu = 1500;
     };
+    "31" = {
+      addresses = [ "10.1.31.1/24" ];
+      mtu = 1500;
+    };
+    "50" = {
+      addresses = [ "10.1.50.1/24" ];
+      mtu = 1500;
+    };
     "40" = {
       addresses = [
         "10.1.3.1/24"
@@ -334,11 +342,18 @@ in
             # Keepalived owns the floating /24; networkd owns only the node /32.
             KeepConfiguration = "static";
           }
-          // lib.optionalAttrs (id == "60") {
-            # ROON is IPv4-only: no link-local address and no IPv6 forwarding.
-            LinkLocalAddressing = "no";
-            IPv6Forwarding = false;
-          };
+          //
+            lib.optionalAttrs
+              (builtins.elem id [
+                "31"
+                "50"
+                "60"
+              ])
+              {
+                # IPv4-only access VLANs: no link-local address and no IPv6 forwarding.
+                LinkLocalAddressing = "no";
+                IPv6Forwarding = false;
+              };
           linkConfig.RequiredForOnline = "no-carrier";
         }
         // lib.optionalAttrs (builtins.hasAttr id vrrpRoutes) {

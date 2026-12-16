@@ -117,6 +117,8 @@ pkgs.testers.runNixOSTest {
         router.wait_until_succeeds(f"ip netns exec {name} ss -H -ltn sport = :8080 | grep -q .")
 
     client("trusted", "bond0.20", "10.1.2.1", "10.1.2.11")
+    client("automation", "bond0.50", "10.1.50.1", "10.1.50.19")
+    client("untrusted", "bond0.31", "10.1.31.1", "10.1.31.15")
     client("iot", "bond0.40", "10.1.3.1", "10.1.3.14")
     client("roon", "bond0.60", "10.1.4.1", "10.1.4.10")
     client("guest", "bond0.30", "192.168.2.1", "192.168.2.11")
@@ -132,6 +134,11 @@ pkgs.testers.runNixOSTest {
     router.fail("ip netns exec iot curl -fsS --max-time 2 http://10.1.2.11:8080")
     router.fail("ip netns exec wan curl -fsS --max-time 2 http://10.1.1.31:8080")
     router.succeed("ip netns exec guest curl -fsS --max-time 2 http://198.18.0.2:8080")
+
+    router.succeed("ip netns exec untrusted curl -fsS --max-time 2 http://198.18.0.2:8080")
+    router.fail("ip netns exec automation curl -fsS --max-time 2 http://198.18.0.2:8080")
+    for zone in ("automation", "untrusted"):
+        router.fail(f"ip netns exec {zone} curl -fsS --max-time 2 http://10.1.3.14:8080")
 
     # Exercise DNS migration, outbound restrictions, and inbound DNAT.
     client("transit", "bond0.3001", "10.254.0.0", "10.254.0.1")
@@ -215,6 +222,13 @@ pkgs.testers.runNixOSTest {
     assert 15 <= limited <= 25 + 10 * elapsed and limited < 100, (limited, elapsed)
     assert answered("trusted", "10.1.3.14") == 100
 
+    # Both clients can reach the router. Only the Shield gets HTTPS to the media gateway.
+    router.succeed("ip -n iot addr add 10.1.3.16/24 dev peer")
+    router.succeed("ip -n transit addr add 10.45.0.11/32 dev lo; ip route add 10.45.0.11/32 via 10.254.0.1")
+    router.succeed("ip netns exec transit python -m http.server 443 --bind 10.45.0.11 >/tmp/media.log 2>&1 &")
+    router.wait_until_succeeds("ip netns exec iot curl --interface 10.1.3.16 -fsS --max-time 2 http://10.45.0.11:443")
+    router.fail("ip netns exec iot curl --interface 10.1.3.14 -fsS --max-time 2 http://10.45.0.11:443")
+
     router.succeed("ip netns exec transit ip addr add 10.45.0.24/32 dev lo; ip route add 10.45.0.24/32 via 10.254.0.1")
     router.succeed("ip netns exec transit python -m http.server 50413 --bind 10.45.0.24 >/tmp/torrent.log 2>&1 &")
     router.wait_until_succeeds("ip netns exec wan curl -fsS --max-time 2 http://198.18.0.1:50413")
@@ -225,6 +239,11 @@ pkgs.testers.runNixOSTest {
     # Routed scanner access is limited to pods and the printer's TCP ports.
     router.succeed("ip netns exec trusted ip addr add 10.1.2.70/24 dev peer")
     router.succeed("ip netns exec transit ip addr add 172.20.0.10/32 dev lo; ip route add 172.20.0.0/16 via 10.254.0.1")
+    router.succeed("ip netns exec automation python -m http.server 6053 --bind 10.1.50.19 >/tmp/esphome.log 2>&1 &")
+    router.wait_until_succeeds("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.50.19:6053")
+    router.fail("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.50.19:8080")
+    router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.50.19:6053")
+
     for port in (443, 54921, 444):
         router.succeed(f"ip netns exec trusted python -m http.server {port} --bind 10.1.2.70 >/tmp/scanner-{port}.log 2>&1 &")
     for port in (443, 54921):
@@ -352,13 +371,13 @@ pkgs.testers.runNixOSTest {
 
     # Check reservations, pool options, vendor discovery and boot selection
     # through actual DHCP exchanges, then repeat after reloading and restarting.
-    for zone in ("servers", "trusted", "guest", "iot", "roon", "lan"):
+    for zone in ("servers", "trusted", "guest", "iot", "roon", "lan", "untrusted", "automation"):
         router.succeed(f"ip netns exec {zone} python /etc/gateway-dhcp.py {zone}")
     router.succeed("systemctl reload kea-dhcp4-server")
     router.succeed("systemctl restart kea-dhcp4-server")
     # A ROON host answering ping holds .239 without a lease Kea knows about.
     router.succeed("ip netns exec roon ip addr add 10.1.4.239/24 dev peer")
-    for zone in ("servers", "trusted", "guest", "iot", "roon", "lan"):
+    for zone in ("servers", "trusted", "guest", "iot", "roon", "lan", "untrusted", "automation"):
         router.succeed(f"ip netns exec {zone} env OCCUPIED=10.1.4.239 python /etc/gateway-dhcp.py {zone}")
 
     # TFTP data connections traverse the conntrack helper rather than opening

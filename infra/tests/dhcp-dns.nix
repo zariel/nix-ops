@@ -72,7 +72,7 @@ pkgs.testers.runNixOSTest {
 
     def network():
         router.succeed("ip link set eth1 name bond0.3001; ip link set bond0.3001 up; ip address add 10.254.254.1/16 dev bond0.3001")
-        for name, vlan, prefix in [("trusted", 20, "10.1.2"), ("guest", 30, "192.168.2"), ("servers", 10, "10.1.1"), ("iot", 40, "10.1.3"), ("roon", 60, "10.1.4"), ("lan", 100, "10.1.0")]:
+        for name, vlan, prefix in [("trusted", 20, "10.1.2"), ("guest", 30, "192.168.2"), ("servers", 10, "10.1.1"), ("automation", 50, "10.1.50"), ("untrusted", 31, "10.1.31"), ("iot", 40, "10.1.3"), ("roon", 60, "10.1.4"), ("lan", 100, "10.1.0")]:
             router.succeed(f"ip netns add {name}; ip link add bond0.{vlan} type veth peer name peer; ip link set peer netns {name}; ip link set bond0.{vlan} up; ip address add {prefix}.1/24 dev bond0.{vlan}; ip netns exec {name} ip link set lo up; ip netns exec {name} ip link set peer up; ip netns exec {name} ip address add {prefix}.80/24 dev peer")
 
     def lease(zone, mac, hostname="-", action="acquire", state=None):
@@ -100,7 +100,7 @@ pkgs.testers.runNixOSTest {
     reserved = lease("trusted", "6c:3a:ff:28:09:e1", "spoofed")
     assert reserved == "10.1.2.10", reserved
     records = [(reserved, "chris-iphone.trusted.dhcp.cbannister.casa.")]
-    for zone in ["guest", "servers", "iot", "lan"]:
+    for zone in ["guest", "servers", "iot", "lan", "untrusted", "automation"]:
         address = lease(zone, "02:00:00:00:00:01", "laptop" if zone == "guest" else "-")
         label = "laptop" if zone == "guest" else "host-" + address.replace(".", "-")
         records.append((address, f"{label}.{zone}.dhcp.cbannister.casa."))

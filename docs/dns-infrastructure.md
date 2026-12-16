@@ -95,11 +95,12 @@ DNSdist performs "lazy" health checks on backends:
 
 **Routing Rules** (processed in order):
 1. `resolver.arpa` → NODATA. The iCloud Private Relay mask names → NXDOMAIN.
-2. DHCP lease and reverse zones, the OOB reverse zone and the Roon NAS exception → Bind.
-3. IPv4 Guest, IoT and Roon subnets → Knot Resolver.
-4. `unifi` and `cbannister.casa` → Bind. `cbannister.xyz` and `rociobolanos.com` → K8s.
-5. Trusted and WireGuard clients → Blocky, with SERVFAIL if the Blocky pool is unavailable.
-6. Other clients → Knot Resolver.
+2. Automation and Untrusted sources → Knot Resolver before private zones.
+3. DHCP lease and reverse zones, the OOB reverse zone and the Roon NAS exception → Bind.
+4. IPv4 Guest and Roon subnets → Knot Resolver.
+5. `unifi` and `cbannister.casa` → Bind. `cbannister.xyz` and `rociobolanos.com` → K8s.
+6. Trusted and WireGuard clients → Blocky, with SERVFAIL if the Blocky pool is unavailable.
+7. AV and other clients → Knot Resolver.
 
 ### 4. BIRD (BGP Routing)
 - Manages dynamic routing advertisement of VIPs
@@ -144,7 +145,7 @@ Key points:
   - `unifi` (network management)
   - `dhcp.cbannister.casa` (secondary)
   - Reverse zones for `10.1.0.0/24`, `10.1.1.0/24`, `10.1.2.0/24`,
-    `10.1.3.0/24`, `10.1.4.0/24` and `192.168.2.0/24` (secondaries)
+    `10.1.3.0/24`, `10.1.4.0/24`, `10.1.31.0/24`, `10.1.50.0/24` and `192.168.2.0/24` (secondaries)
 
 The writable BIND primary for the DHCP zones is at `10.5.0.53`. Until cutover it is
 the `dhcp-dns` container on the VyOS gateway, which dhcpd updates by DDNS with a local

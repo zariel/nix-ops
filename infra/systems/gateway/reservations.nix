@@ -10,18 +10,26 @@
       "192.168.2.12"
     ];
   };
+  automation = {
+    levoit-purifier = [
+      "04:83:08:1e:5b:98"
+      "10.1.50.19"
+    ];
+  };
+  untrusted = {
+    dyson-fan-office = [
+      "c8:ff:77:e2:0f:98"
+      "10.1.31.11"
+    ];
+    fridge = [
+      "ac:f1:08:0d:d6:bd"
+      "10.1.31.15"
+    ];
+  };
   iot = {
     bluray-player = [
       "b4:6c:47:de:91:b9"
       "10.1.3.12"
-    ];
-    dyson-fan-office = [
-      "c8:ff:77:e2:0f:98"
-      "10.1.3.11"
-    ];
-    fridge = [
-      "ac:f1:08:0d:d6:bd"
-      "10.1.3.15"
     ];
     lounge-harmony-hub = [
       "c8:db:26:10:c4:a7"

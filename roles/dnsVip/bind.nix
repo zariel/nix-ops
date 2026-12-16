@@ -42,6 +42,8 @@ in
         "10.1.2.0/24" # TRUSTED
         "10.1.3.0/24" # IOT
         "10.1.4.0/24" # ROON
+        "10.1.31.0/24" # Untrusted
+        "10.1.50.0/24" # Automation
         "192.168.2.0/24" # GUEST
         "10.5.0.0/16" # Host-owned services
         "10.254.0.0/16" # L3 servers

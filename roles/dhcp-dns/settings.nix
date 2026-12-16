@@ -13,6 +13,14 @@ let
       id = 30;
       prefix = "192.168.2";
     };
+    untrusted = {
+      id = 31;
+      prefix = "10.1.31";
+    };
+    automation = {
+      id = 50;
+      prefix = "10.1.50";
+    };
     iot = {
       id = 40;
       prefix = "10.1.3";

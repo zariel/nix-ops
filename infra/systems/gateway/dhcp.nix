@@ -147,7 +147,21 @@ in
         interface = "bond0.${toString subnet.id}";
         subnet = "${subnet.prefix}.0/24";
         pools = [
-          { pool = "${subnet.prefix}.200 - ${subnet.prefix}.${if zone == "roon" then "239" else "254"}"; }
+          {
+            pool = "${subnet.prefix}.200 - ${subnet.prefix}.${
+              if zone == "roon" then
+                "239"
+              else if
+                builtins.elem zone [
+                  "automation"
+                  "untrusted"
+                ]
+              then
+                "249"
+              else
+                "254"
+            }";
+          }
         ];
         valid-lifetime = if zone == "guest" then 3600 else 28800;
         ddns-qualifying-suffix = "${zone}.${dns.domain}";
@@ -167,6 +181,8 @@ in
             (builtins.elem zone [
               "servers"
               "trusted"
+              "automation"
+              "untrusted"
               "roon"
               "lan"
             ])
@@ -180,6 +196,8 @@ in
               "servers"
               "trusted"
               "iot"
+              "automation"
+              "untrusted"
               "roon"
             ])
             {

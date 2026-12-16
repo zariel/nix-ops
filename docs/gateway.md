@@ -713,7 +713,7 @@ Before the first NixOS boot:
    HTTP boot URL. The source repository does not contain these stateful assets.
 5. Account for existing dynamic DHCP leases before starting a fresh DHCP server.
    Import active leases into Kea's memfile format with the configured subnet
-   IDs (10 servers, 20 trusted, 30 guest, 40 IoT, 60 ROON, 100 management), or temporarily
+   IDs (10 servers, 20 trusted, 30 guest, 31 untrusted, 40 AV, 50 automation, 60 ROON, 100 management), or temporarily
    reserve their addresses. Do not copy an ISC or dnsmasq lease file into Kea.
    The memfile is `/var/lib/kea/dhcp4.leases`. Stage a converted file for the
    `kea` service account before the first boot. Back up and retain
