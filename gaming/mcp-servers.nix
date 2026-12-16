@@ -18,6 +18,7 @@ let
     playwright.command = lib.getExe pkgs.playwright-mcp;
     # Registers its client dynamically.
     cloudflare.url = "https://mcp.cloudflare.com/mcp";
+    outline.url = "https://outline.cbannister.xyz/mcp";
   }
   // lib.genAttrs [
     "grafana"
