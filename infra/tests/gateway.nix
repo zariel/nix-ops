@@ -222,11 +222,13 @@ pkgs.testers.runNixOSTest {
     assert 15 <= limited <= 25 + 10 * elapsed and limited < 100, (limited, elapsed)
     assert answered("trusted", "10.1.3.14") == 100
 
-    # Both clients can reach the router. Only the Shield gets HTTPS to the media gateway.
+    # Only the Shield and AM6B get HTTPS to the media gateway.
     router.succeed("ip -n iot addr add 10.1.3.16/24 dev peer")
+    router.succeed("ip -n iot addr add 10.1.3.54/24 dev peer")
     router.succeed("ip -n transit addr add 10.45.0.11/32 dev lo; ip route add 10.45.0.11/32 via 10.254.0.1")
     router.succeed("ip netns exec transit python -m http.server 443 --bind 10.45.0.11 >/tmp/media.log 2>&1 &")
     router.wait_until_succeeds("ip netns exec iot curl --interface 10.1.3.16 -fsS --max-time 2 http://10.45.0.11:443")
+    router.wait_until_succeeds("ip netns exec iot curl --interface 10.1.3.54 -fsS --max-time 2 http://10.45.0.11:443")
     router.fail("ip netns exec iot curl --interface 10.1.3.14 -fsS --max-time 2 http://10.45.0.11:443")
 
     router.succeed("ip netns exec transit ip addr add 10.45.0.24/32 dev lo; ip route add 10.45.0.24/32 via 10.254.0.1")
@@ -251,11 +253,14 @@ pkgs.testers.runNixOSTest {
     router.fail("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.2.70:444")
     router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.2.70:443")
 
-    # Home Assistant reaches Trusted devices, such as Kodi, from the pod network only.
-    router.succeed("ip netns exec trusted ip addr add 10.1.2.54/24 dev peer")
-    router.succeed("ip netns exec trusted python -m http.server 8080 --bind 10.1.2.54 >/tmp/kodi.log 2>&1 &")
-    router.wait_until_succeeds("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.2.54:8080")
-    router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.2.54:8080")
+    # Home Assistant uses its direct AV interface. Routed pods only need metrics.
+    for port in (8080, 9100):
+        router.succeed(f"ip netns exec iot python -m http.server {port} --bind 10.1.3.54 >/tmp/am6b-{port}.log 2>&1 &")
+        router.wait_until_succeeds(f"ip netns exec trusted curl -fsS --max-time 2 http://10.1.3.54:{port}")
+        router.fail(f"ip netns exec untrusted curl -fsS --max-time 2 http://10.1.3.54:{port}")
+    router.wait_until_succeeds("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.3.54:9100")
+    router.fail("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.3.54:8080")
+    router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.3.54:9100")
 
     # Certificate uploads and the UniFi controller must be reachable only from routed pods.
     for zone, address in (("lan", "10.1.0.23"), ("servers", "10.1.1.30")):

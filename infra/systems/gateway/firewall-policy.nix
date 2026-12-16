@@ -215,14 +215,16 @@ in
     ];
     airplay_targets = addressSet [ "10.1.3.14" ];
     k8s_ingress = addressSet [ "10.45.0.11" ];
-    k8s_ingress_clients = addressSet [ "10.1.3.16" ];
+    k8s_ingress_clients = addressSet [
+      "10.1.3.16"
+      "10.1.3.54"
+    ];
     k8s_plex = addressSet [ "10.45.0.20" ];
     nfs_clients = addressSet [
       "10.1.1.31"
       "10.1.1.41"
     ];
     metrics_targets = addressSet [
-      "10.1.2.54"
       "10.1.2.15"
       "10.1.1.31"
       "10.1.1.41"
@@ -232,7 +234,10 @@ in
       "10.1.1.32"
       "10.1.2.57"
     ];
-    plex_clients = addressSet [ "10.1.3.16" ];
+    plex_clients = addressSet [
+      "10.1.3.16"
+      "10.1.3.54"
+    ];
     dns_servers = addressSet [ "10.254.53.0/24" ];
     routed_servers = addressSet [ "10.254.0.0/16" ];
     load_balancers = addressSet [ "10.45.0.0/24" ];
@@ -540,13 +545,15 @@ in
         comment = "Load balancer services";
       })
     ];
-    servers.to.trusted = [
+    servers.to.iot = [
       (tcp {
-        daddr = "10.1.2.54";
+        daddr = "10.1.3.54";
         dport = 9100;
         saddr = setRef "k8s_pods";
         comment = "Host metrics";
       })
+    ];
+    servers.to.trusted = [
       (tcp {
         daddr = setRef "metrics_targets";
         dport = 9100;
@@ -646,6 +653,14 @@ in
         comment = "Model API";
       })
     ];
+    transit.to.iot = [
+      (tcp {
+        saddr = setRef "transit_pods";
+        daddr = "10.1.3.54";
+        dport = 9100;
+        comment = "AM6B host metrics";
+      })
+    ];
     transit.to.trusted = [
       (tcp {
         saddr = setRef "transit_pods";
@@ -662,15 +677,6 @@ in
         daddr = "10.1.2.53";
         dport = 14999;
         comment = "Pod access to Anthem A/V control";
-      })
-      (tcp {
-        saddr = setRef "transit_pods";
-        daddr = "10.1.2.54";
-        dport = [
-          8080
-          9090
-        ];
-        comment = "Pod access to Kodi JSON-RPC";
       })
       (tcp {
         saddr = setRef "transit_pods";

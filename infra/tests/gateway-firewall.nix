@@ -108,10 +108,10 @@ let
     testAddresses = {
       expr = render "ipv4" (tcp {
         saddr = setRef "k8s_nodes";
-        daddr = "10.1.2.54";
+        daddr = "10.1.3.54";
         dport = 9100;
       });
-      expected = "meta l4proto tcp ip saddr @k8s_nodes ip daddr 10.1.2.54 th dport 9100 counter accept";
+      expected = "meta l4proto tcp ip saddr @k8s_nodes ip daddr 10.1.3.54 th dport 9100 counter accept";
     };
     testMask = {
       expr = render "ipv6" {

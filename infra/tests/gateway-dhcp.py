@@ -128,6 +128,11 @@ assert options.get(43) == (bytes.fromhex("01040a010017") if zone == "lan" else N
 _, _, _, options = exchange(reserved_mac)
 assert 43 not in options
 
+if zone == "iot":
+    exchange("90:0e:b3:fd:a1:46", requested="10.1.3.54")
+if zone == "untrusted":
+    exchange("04:b8:6a:4a:e5:47", requested="10.1.31.13")
+
 last = {"roon": 239, "automation": 249, "untrusted": 249}.get(zone, 254)
 pool = {f"{prefix}.{host}" for host in range(200, last + 1)}
 # Addresses held by hosts Kea has no lease for; ping-check must not offer them.
