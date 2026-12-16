@@ -123,9 +123,9 @@ in
         4
         1
       ];
-      toggle_preset = "Shift_R+F10";
+      toggle_preset = "Shift_L+F10";
       fps_limit_method = "early";
-      toggle_fps_limit = "Shift_L+F1";
+      toggle_fps_limit = "Shift_L+F9";
     };
   };
 
