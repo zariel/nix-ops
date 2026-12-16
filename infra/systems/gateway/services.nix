@@ -33,8 +33,8 @@ let
   discovery = [
     {
       # Apple Home hubs, iPhones and Macs on Trusted control HomeKit
-      # accessories and AirPlay receivers on IoT. IoT may open only AirPlay
-      # return connections to Trusted, so it has no use for Trusted's services.
+      # accessories and AirPlay receivers on AV. They need AirPlay
+      # return connections to Trusted, so service discovery stays one way.
       clients = [ "bond0.20" ];
       devices = [ "bond0.40" ];
       services = [
@@ -104,19 +104,20 @@ let
       ) entries devices
     ) entries clients
   ) { } discovery;
+  # Keep SOOD discovery between each client VLAN and ROCK. Replies use
+  # the original client address and are filtered by the routed policy.
+  roonDiscovery = source_if: {
+    inherit source_if;
+    target_if = "bond0.60";
+    bidirectional = true;
+    address_family = "ipv4";
+    udp_ports = [ 9003 ];
+    udp_broadcast = true;
+    udp_groups = [ "239.255.90.90" ];
+  };
   reflectors = mdnsReflectors // {
-    # Roon discovery (SOOD) broadcasts and multicasts on UDP 9003 and does not
-    # cross VLANs. Relayed datagrams keep their source address and port, so
-    # ROCK and Trusted clients answer each other by routed unicast.
-    roon-discovery = {
-      source_if = "bond0.20";
-      target_if = "bond0.60";
-      bidirectional = true;
-      address_family = "ipv4";
-      udp_ports = [ 9003 ];
-      udp_broadcast = true;
-      udp_groups = [ "239.255.90.90" ];
-    };
+    roon-discovery = roonDiscovery "bond0.20";
+    av-roon-discovery = roonDiscovery "bond0.40";
   };
   netflector = pkgs.callPackage ../../../packages/netflector/package.nix { };
   # netflector exits if an interface is absent at startup, so the reflector is

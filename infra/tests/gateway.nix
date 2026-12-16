@@ -270,6 +270,18 @@ pkgs.testers.runNixOSTest {
             router.fail(f"ip netns exec untrusted curl -fsS --max-time 2 http://{address}:{port}")
             router.fail(f"ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://{address}:{port}")
 
+    # A working listener on each target distinguishes filtering from a closed port.
+    router.succeed("ip -n iot addr add 10.1.3.56/24 dev peer")
+    router.succeed("ip -n trusted addr add 10.1.2.53/24 dev peer")
+    router.succeed("ip -n transit addr add 10.45.0.10/32 dev lo; ip route add 10.45.0.10/32 via 10.254.0.1")
+    for zone, address, port in (("trusted", "10.1.2.53", 14999), ("roon", "10.1.4.10", 9330), ("transit", "10.45.0.10", 443)):
+        router.succeed(f"ip netns exec {zone} python -m http.server {port} --bind {address} >/tmp/ufc-{port}.log 2>&1 &")
+        router.wait_until_succeeds(f"ip netns exec iot curl --interface 10.1.3.56 -fsS --max-time 2 http://{address}:{port}")
+        router.fail(f"ip netns exec iot curl --interface 10.1.3.16 -fsS --max-time 2 http://{address}:{port}")
+    router.succeed("ip netns exec iot python -m http.server 80 --bind 10.1.3.56 >/tmp/remote.log 2>&1 &")
+    router.wait_until_succeeds("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.3.56")
+    router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.3.56")
+
     # Certificate uploads and the UniFi controller must be reachable only from routed pods.
     for zone, address in (("lan", "10.1.0.23"), ("servers", "10.1.1.30")):
         router.succeed(f"ip netns exec {zone} ip addr add {address}/24 dev peer")
@@ -356,6 +368,9 @@ pkgs.testers.runNixOSTest {
 
     # Relayed discovery carries the client's source address, so ROCK's replies
     # arrive unsolicited; only its discovery socket may send them.
+    udp_server("iot", "10.1.3.56", 45005, "/tmp/remote-replies")
+    udp_packet("roon", "10.1.4.10", 9003, "10.1.3.56", 45005, "remote-reply")
+    router.wait_until_succeeds("grep -x remote-reply /tmp/remote-replies")
     udp_server("trusted", "10.1.2.11", 45005, "/tmp/roon-replies")
     udp_packet("roon", "10.1.4.10", 9003, "10.1.2.11", 45005, "rock-reply")
     router.wait_until_succeeds("grep -x rock-reply /tmp/roon-replies")

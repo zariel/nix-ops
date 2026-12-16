@@ -3,6 +3,7 @@ let
   addresses = (import ../../../roles/gateway-services/settings.nix).addresses;
   dhcpDns = import ../../../roles/dhcp-dns/settings.nix { inherit lib; };
   network = import ../../../lib/network.nix;
+  remote = builtins.elemAt (import ./reservations.nix).iot.ufc-remote 1;
   rock = builtins.elemAt (import ./reservations.nix).roon.rock 1;
   bluesoundPlayers = map (reservation: builtins.elemAt reservation 1) (
     with (import ./reservations.nix).roon;
@@ -310,6 +311,14 @@ in
         comment = "Multicast membership";
       }
     ];
+    iot.to.roon = [
+      (tcp {
+        saddr = remote;
+        daddr = rock;
+        dport = 9330;
+        comment = "Unfolded Circle Roon Core API";
+      })
+    ];
     iot.to.transit = [
       dns4
       (tcp {
@@ -324,6 +333,12 @@ in
         saddr = setRef "plex_clients";
         comment = "Plex";
       })
+      (tcp {
+        saddr = remote;
+        daddr = "10.45.0.10";
+        dport = 443;
+        comment = "Unfolded Circle Home Assistant ingress";
+      })
     ];
     iot.to.trusted = [
       (tcpUdp {
@@ -331,6 +346,12 @@ in
         dport = setRef "airplay_ports";
         saddr = setRef "airplay_targets";
         comment = "AirPlay";
+      })
+      (tcp {
+        saddr = remote;
+        daddr = "10.1.2.53";
+        dport = 14999;
+        comment = "Unfolded Circle Anthem control";
       })
     ];
     iot.to.wan = [
@@ -478,6 +499,14 @@ in
     ];
     # Relayed discovery keeps the client's source address, so ROCK replies
     # directly to the client's sending socket.
+    roon.to.iot = [
+      (udp {
+        saddr = rock;
+        sport = 9003;
+        daddr = remote;
+        comment = "ROCK discovery replies to Unfolded Circle";
+      })
+    ];
     roon.to.trusted = [
       (udp {
         saddr = rock;
@@ -678,6 +707,12 @@ in
         ];
         comment = "Kodi JSON-RPC on AM6B";
       })
+      (tcp {
+        saddr = setRef "transit_pods";
+        daddr = remote;
+        dport = 80;
+        comment = "Pod access to the Unfolded Circle remote API";
+      })
     ];
     transit.to.trusted = [
       (tcp {
@@ -695,12 +730,6 @@ in
         daddr = "10.1.2.53";
         dport = 14999;
         comment = "Pod access to Anthem A/V control";
-      })
-      (tcp {
-        saddr = setRef "transit_pods";
-        daddr = "10.1.2.56";
-        dport = 80;
-        comment = "Pod access to the Unfolded Circle remote API";
       })
       (udp {
         saddr = setRef "transit_pods";
