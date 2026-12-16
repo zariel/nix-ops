@@ -118,7 +118,7 @@ pkgs.testers.runNixOSTest {
 
     client("trusted", "bond0.20", "10.1.2.1", "10.1.2.11")
     client("automation", "bond0.50", "10.1.50.1", "10.1.50.19")
-    client("untrusted", "bond0.31", "10.1.31.1", "10.1.31.15")
+    client("untrusted", "bond0.31", "10.1.31.1", "10.1.31.10")
     client("iot", "bond0.40", "10.1.3.1", "10.1.3.14")
     client("roon", "bond0.60", "10.1.4.1", "10.1.4.10")
     client("guest", "bond0.30", "192.168.2.1", "192.168.2.11")

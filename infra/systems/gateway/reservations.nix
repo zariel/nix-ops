@@ -17,13 +17,9 @@
     ];
   };
   untrusted = {
-    dyson-fan-office = [
-      "c8:ff:77:e2:0f:98"
-      "10.1.31.11"
-    ];
-    fridge = [
-      "ac:f1:08:0d:d6:bd"
-      "10.1.31.15"
+    aeg-aircon = [
+      "e8:16:56:1f:4e:22"
+      "10.1.31.10"
     ];
   };
   iot = {
