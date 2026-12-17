@@ -225,6 +225,7 @@ pkgs.testers.runNixOSTest {
     # Only the Shield and AM6B get HTTPS to the media gateway.
     router.succeed("ip -n iot addr add 10.1.3.16/24 dev peer")
     router.succeed("ip -n iot addr add 10.1.3.54/24 dev peer")
+    router.succeed("ip -n iot addr add 10.1.3.53/24 dev peer")
     router.succeed("ip -n transit addr add 10.45.0.11/32 dev lo; ip route add 10.45.0.11/32 via 10.254.0.1")
     router.succeed("ip netns exec transit python -m http.server 443 --bind 10.45.0.11 >/tmp/media.log 2>&1 &")
     router.wait_until_succeeds("ip netns exec iot curl --interface 10.1.3.16 -fsS --max-time 2 http://10.45.0.11:443")
@@ -253,9 +254,10 @@ pkgs.testers.runNixOSTest {
     router.fail("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.2.70:444")
     router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.2.70:443")
 
-    # Listeners on both hosts catch rules that pool their allowed ports.
+    # Listeners on each host catch rules that pool their allowed ports.
     for address, allowed, blocked in (
         ("10.1.3.16", (6466, 6467), 8080),
+        ("10.1.3.53", (14999,), 8080),
         ("10.1.3.54", (8080, 9090, 9100), 6466),
     ):
         for port in (*allowed, blocked):
@@ -272,9 +274,8 @@ pkgs.testers.runNixOSTest {
 
     # A working listener on each target distinguishes filtering from a closed port.
     router.succeed("ip -n iot addr add 10.1.3.56/24 dev peer")
-    router.succeed("ip -n trusted addr add 10.1.2.53/24 dev peer")
     router.succeed("ip -n transit addr add 10.45.0.10/32 dev lo; ip route add 10.45.0.10/32 via 10.254.0.1")
-    for zone, address, port in (("trusted", "10.1.2.53", 14999), ("roon", "10.1.4.10", 9330), ("transit", "10.45.0.10", 443)):
+    for zone, address, port in (("roon", "10.1.4.10", 9330), ("transit", "10.45.0.10", 443)):
         router.succeed(f"ip netns exec {zone} python -m http.server {port} --bind {address} >/tmp/ufc-{port}.log 2>&1 &")
         router.wait_until_succeeds(f"ip netns exec iot curl --interface 10.1.3.56 -fsS --max-time 2 http://{address}:{port}")
         router.fail(f"ip netns exec iot curl --interface 10.1.3.16 -fsS --max-time 2 http://{address}:{port}")

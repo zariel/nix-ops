@@ -132,6 +132,7 @@ if zone == "iot":
     exchange("80:b5:4e:8f:29:03", requested="10.1.3.55")
     exchange("34:90:ea:c9:0d:6e", requested="10.1.3.56")
     exchange("90:0e:b3:fd:a1:46", requested="10.1.3.54")
+    exchange("50:1e:2d:3e:39:48", requested="10.1.3.53")
 if zone == "untrusted":
     exchange("04:b8:6a:4a:e5:47", requested="10.1.31.13")
 

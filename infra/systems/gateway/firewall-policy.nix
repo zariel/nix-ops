@@ -347,12 +347,6 @@ in
         saddr = setRef "airplay_targets";
         comment = "AirPlay";
       })
-      (tcp {
-        saddr = remote;
-        daddr = "10.1.2.53";
-        dport = 14999;
-        comment = "Unfolded Circle Anthem control";
-      })
     ];
     iot.to.wan = [
       blockDot
@@ -709,6 +703,12 @@ in
       })
       (tcp {
         saddr = setRef "transit_pods";
+        daddr = "10.1.3.53";
+        dport = 14999;
+        comment = "Pod access to Anthem A/V control";
+      })
+      (tcp {
+        saddr = setRef "transit_pods";
         daddr = remote;
         dport = 80;
         comment = "Pod access to the Unfolded Circle remote API";
@@ -723,13 +723,6 @@ in
           54921
         ];
         comment = "Pod scanner access";
-      })
-      # Home Assistant reaches these Trusted devices from the pod network.
-      (tcp {
-        saddr = setRef "transit_pods";
-        daddr = "10.1.2.53";
-        dport = 14999;
-        comment = "Pod access to Anthem A/V control";
       })
       (udp {
         saddr = setRef "transit_pods";
