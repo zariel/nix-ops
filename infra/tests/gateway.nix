@@ -77,7 +77,7 @@ pkgs.testers.runNixOSTest {
     links.wait_until_succeeds("systemctl is-active gateway-cake.service", timeout=30)
     links.wait_until_succeeds("ip link show wg01", timeout=30)
     links.wait_until_succeeds("ip -d link show bond0.3001 | grep 'id 3001'", timeout=30)
-    # ROON is IPv4-only, unlike IoT on the same bond.
+    # ROON is IPv4-only, unlike AV on the same bond.
     links.wait_until_succeeds("ip -4 addr show dev bond0.60 | grep 10.1.4.1/24", timeout=30)
     links.wait_until_succeeds("ip -6 addr show dev bond0.40 | grep fe80::", timeout=30)
     links.succeed("test -z \"$(ip -6 addr show dev bond0.60)\"; test \"$(cat /proc/sys/net/ipv6/conf/bond0.60/forwarding)\" = 0")
@@ -119,7 +119,7 @@ pkgs.testers.runNixOSTest {
     client("trusted", "bond0.20", "10.1.2.1", "10.1.2.11")
     client("automation", "bond0.50", "10.1.50.1", "10.1.50.19")
     client("untrusted", "bond0.31", "10.1.31.1", "10.1.31.10")
-    client("iot", "bond0.40", "10.1.3.1", "10.1.3.14")
+    client("av", "bond0.40", "10.1.3.1", "10.1.3.14")
     client("roon", "bond0.60", "10.1.4.1", "10.1.4.10")
     client("guest", "bond0.30", "192.168.2.1", "192.168.2.11")
     client("servers", "bond0.10", "10.1.1.1", "10.1.1.31")
@@ -131,7 +131,7 @@ pkgs.testers.runNixOSTest {
     router.wait_until_succeeds("ip netns exec trusted curl -fsS --max-time 2 http://10.1.3.14:8080")
     router.succeed("ip netns exec trusted curl -fsS --max-time 2 http://10.1.1.31:8080")
     router.fail("ip netns exec guest curl -fsS --max-time 2 http://10.1.2.11:8080")
-    router.fail("ip netns exec iot curl -fsS --max-time 2 http://10.1.2.11:8080")
+    router.fail("ip netns exec av curl -fsS --max-time 2 http://10.1.2.11:8080")
     router.fail("ip netns exec wan curl -fsS --max-time 2 http://10.1.1.31:8080")
     router.succeed("ip netns exec guest curl -fsS --max-time 2 http://198.18.0.2:8080")
 
@@ -147,17 +147,17 @@ pkgs.testers.runNixOSTest {
     router.succeed("ip netns exec transit python -m http.server 53 --bind 172.53.53.53 --directory /tmp/dns-legacy >/tmp/dns.log 2>&1 &")
     router.succeed("ip netns exec transit ip addr add 10.254.253.53/32 dev lo; ip route add 10.254.253.53/32 via 10.254.0.1")
     router.succeed("ip netns exec transit python -m http.server 53 --bind 10.254.253.53 --directory /tmp/dns-preferred >/tmp/dns-new.log 2>&1 &")
-    for zone in ("trusted", "iot", "guest", "servers", "lan"):
+    for zone in ("trusted", "av", "guest", "servers", "lan"):
         router.wait_until_succeeds(f"ip netns exec {zone} curl -fsS --max-time 2 http://10.254.253.53:53/identity | grep -x preferred")
         router.succeed(f"ip netns exec {zone} curl -fsS --max-time 2 http://172.53.53.53:53/identity | grep -x legacy")
-    for zone in ("trusted", "iot"):
+    for zone in ("trusted", "av"):
         router.succeed(f"ip netns exec {zone} curl -fsS --max-time 2 http://1.1.1.1:53/identity | grep -x preferred")
     router.fail("curl -fsS --max-time 2 http://198.18.0.2:8080")
     router.succeed("ip netns exec wan python -m http.server 443 --bind 198.18.0.2 >/tmp/wan-https.log 2>&1 &")
     router.wait_until_succeeds("curl -fsS --max-time 2 http://198.18.0.2:443")
     router.succeed("ip netns exec wan python -m http.server 853 --bind 198.18.0.2 >/tmp/dot.log 2>&1 &")
     router.wait_until_succeeds("ip netns exec guest curl -fsS --max-time 2 http://198.18.0.2:853")
-    for zone in ("trusted", "iot"):
+    for zone in ("trusted", "av"):
         router.fail(f"ip netns exec {zone} curl -fsS --max-time 2 http://198.18.0.2:853")
         router.succeed(f"ip netns exec {zone} curl -fsS --max-time 2 http://198.18.0.2:8080")
 
@@ -171,7 +171,7 @@ pkgs.testers.runNixOSTest {
         for target in ("10.1.4.10:59453", "10.1.4.10:8080", "10.1.4.11:8080"):
             router.wait_until_succeeds(f"ip netns exec trusted curl --interface {source} -fsS --max-time 2 http://{target}")
     router.succeed("ip netns exec trusted ip addr del 10.0.11.5/32 dev peer; ip route del 10.0.11.5/32 dev bond0.20")
-    for zone in ("iot", "guest", "servers", "lan", "wan"):
+    for zone in ("av", "guest", "servers", "lan", "wan"):
         router.fail(f"ip netns exec {zone} curl -fsS --max-time 2 http://10.1.4.10:59453")
     router.fail("ip netns exec wan curl -fsS --max-time 2 http://198.18.0.1:59453")
 
@@ -190,7 +190,7 @@ pkgs.testers.runNixOSTest {
         router.fail(f"ip netns exec roon curl -fsS --max-time 2 http://{address}:8080")
 
     # Pings follow zone trust; restricted zones may ping only the gateway.
-    zone_gateways = {"trusted": "10.1.2.1", "iot": "10.1.3.1", "roon": "10.1.4.1", "guest": "192.168.2.1", "servers": "10.1.1.1", "lan": "10.1.0.1", "transit": "10.254.0.0"}
+    zone_gateways = {"trusted": "10.1.2.1", "av": "10.1.3.1", "roon": "10.1.4.1", "guest": "192.168.2.1", "servers": "10.1.1.1", "lan": "10.1.0.1", "transit": "10.254.0.0"}
     for zone, gateway in zone_gateways.items():
         router.succeed(f"ip netns exec {zone} ping -c 1 -W 2 {gateway}")
     router.fail("ip netns exec wan ping -c 1 -W 2 198.18.0.1")
@@ -202,7 +202,7 @@ pkgs.testers.runNixOSTest {
     ):
         router.succeed(f"ip netns exec {zone} ping -c 1 -W 2 {address}")
     for zone, address in (
-        ("roon", "10.1.2.11"), ("iot", "10.1.2.11"), ("guest", "10.1.3.14"), ("lan", "10.1.2.11"),
+        ("roon", "10.1.2.11"), ("av", "10.1.2.11"), ("guest", "10.1.3.14"), ("lan", "10.1.2.11"),
         ("servers", "10.1.4.10"), ("servers", "10.1.0.22"), ("transit", "10.1.4.10"), ("wan", "10.1.2.11"),
     ):
         router.fail(f"ip netns exec {zone} ping -c 1 -W 2 {address}")
@@ -223,14 +223,14 @@ pkgs.testers.runNixOSTest {
     assert answered("trusted", "10.1.3.14") == 100
 
     # Only the Shield and AM6B get HTTPS to the media gateway.
-    router.succeed("ip -n iot addr add 10.1.3.16/24 dev peer")
-    router.succeed("ip -n iot addr add 10.1.3.54/24 dev peer")
-    router.succeed("ip -n iot addr add 10.1.3.53/24 dev peer")
+    router.succeed("ip -n av addr add 10.1.3.16/24 dev peer")
+    router.succeed("ip -n av addr add 10.1.3.54/24 dev peer")
+    router.succeed("ip -n av addr add 10.1.3.53/24 dev peer")
     router.succeed("ip -n transit addr add 10.45.0.11/32 dev lo; ip route add 10.45.0.11/32 via 10.254.0.1")
     router.succeed("ip netns exec transit python -m http.server 443 --bind 10.45.0.11 >/tmp/media.log 2>&1 &")
-    router.wait_until_succeeds("ip netns exec iot curl --interface 10.1.3.16 -fsS --max-time 2 http://10.45.0.11:443")
-    router.wait_until_succeeds("ip netns exec iot curl --interface 10.1.3.54 -fsS --max-time 2 http://10.45.0.11:443")
-    router.fail("ip netns exec iot curl --interface 10.1.3.14 -fsS --max-time 2 http://10.45.0.11:443")
+    router.wait_until_succeeds("ip netns exec av curl --interface 10.1.3.16 -fsS --max-time 2 http://10.45.0.11:443")
+    router.wait_until_succeeds("ip netns exec av curl --interface 10.1.3.54 -fsS --max-time 2 http://10.45.0.11:443")
+    router.fail("ip netns exec av curl --interface 10.1.3.14 -fsS --max-time 2 http://10.45.0.11:443")
 
     router.succeed("ip netns exec transit ip addr add 10.45.0.24/32 dev lo; ip route add 10.45.0.24/32 via 10.254.0.1")
     router.succeed("ip netns exec transit python -m http.server 50413 --bind 10.45.0.24 >/tmp/torrent.log 2>&1 &")
@@ -261,7 +261,7 @@ pkgs.testers.runNixOSTest {
         ("10.1.3.54", (8080, 9090, 9100), 6466),
     ):
         for port in (*allowed, blocked):
-            router.succeed(f"ip netns exec iot python -m http.server {port} --bind {address} >/tmp/av-{address}-{port}.log 2>&1 &")
+            router.succeed(f"ip netns exec av python -m http.server {port} --bind {address} >/tmp/av-{address}-{port}.log 2>&1 &")
             router.wait_until_succeeds(f"ip netns exec trusted curl -fsS --max-time 2 http://{address}:{port}")
             probe = f"ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://{address}:{port}"
             if port == blocked:
@@ -273,13 +273,13 @@ pkgs.testers.runNixOSTest {
             router.fail(f"ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://{address}:{port}")
 
     # A working listener on each target distinguishes filtering from a closed port.
-    router.succeed("ip -n iot addr add 10.1.3.56/24 dev peer")
+    router.succeed("ip -n av addr add 10.1.3.56/24 dev peer")
     router.succeed("ip -n transit addr add 10.45.0.10/32 dev lo; ip route add 10.45.0.10/32 via 10.254.0.1")
     for zone, address, port in (("roon", "10.1.4.10", 9330), ("transit", "10.45.0.10", 443)):
         router.succeed(f"ip netns exec {zone} python -m http.server {port} --bind {address} >/tmp/ufc-{port}.log 2>&1 &")
-        router.wait_until_succeeds(f"ip netns exec iot curl --interface 10.1.3.56 -fsS --max-time 2 http://{address}:{port}")
-        router.fail(f"ip netns exec iot curl --interface 10.1.3.16 -fsS --max-time 2 http://{address}:{port}")
-    router.succeed("ip netns exec iot python -m http.server 80 --bind 10.1.3.56 >/tmp/remote.log 2>&1 &")
+        router.wait_until_succeeds(f"ip netns exec av curl --interface 10.1.3.56 -fsS --max-time 2 http://{address}:{port}")
+        router.fail(f"ip netns exec av curl --interface 10.1.3.16 -fsS --max-time 2 http://{address}:{port}")
+    router.succeed("ip netns exec av python -m http.server 80 --bind 10.1.3.56 >/tmp/remote.log 2>&1 &")
     router.wait_until_succeeds("ip netns exec transit curl --interface 172.20.0.10 -fsS --max-time 2 http://10.1.3.56")
     router.fail("ip netns exec transit curl --interface 10.254.0.1 -fsS --max-time 2 http://10.1.3.56")
 
@@ -295,7 +295,7 @@ pkgs.testers.runNixOSTest {
     # Keep fixture prefixes distinct from the harness eth1 subnet (2001:db8:1::/64).
     for zone, interface, prefix in (
         ("trusted", "bond0.20", "fd00:20"),
-        ("iot", "bond0.40", "fd00:40"),
+        ("av", "bond0.40", "fd00:40"),
         ("roon", "bond0.60", "fd00:60"),
         ("guest", "bond0.30", "fd00:30"),
         ("servers", "bond0.10", "fd00:10"),
@@ -334,7 +334,7 @@ pkgs.testers.runNixOSTest {
         command = f"python /etc/gateway-udp.py send {source} {sport} {destination} {dport} {payload}"
         router.succeed(f"ip netns exec {namespace} {command}" if namespace else command)
 
-    for zone, gateway, client_address in (("trusted", "10.1.2.1", "10.1.2.11"), ("iot", "fd00:40::1", "fd00:40::2"), ("thread", "fd00:1100::1", "fd00:1100::2")):
+    for zone, gateway, client_address in (("trusted", "10.1.2.1", "10.1.2.11"), ("av", "fd00:40::1", "fd00:40::2"), ("thread", "fd00:1100::1", "fd00:1100::2")):
         for namespace, source, destination in ((zone, client_address, gateway), (None, gateway, client_address)):
             receiver = None if namespace else zone
             log_path = f"/tmp/mdns-{zone}-{namespace or 'router'}"
@@ -351,25 +351,25 @@ pkgs.testers.runNixOSTest {
     for address in ("198.18.0.2", "2001:db8:ffff::2"):
         log_path = "/tmp/dot-" + ("v6" if ":" in address else "v4")
         udp_server("wan", address, 853, log_path)
-        for zone in ("trusted", "iot"):
+        for zone in ("trusted", "av"):
             source = ("fd00:20::2" if zone == "trusted" else "fd00:40::2") if ":" in address else ("10.1.2.11" if zone == "trusted" else "10.1.3.14")
             udp_packet(zone, source, 45003, address, 853, "blocked-dot")
         control_log = log_path + "-control"
         udp_server("wan", address, 45004, control_log)
-        for zone in ("trusted", "iot"):
+        for zone in ("trusted", "av"):
             source = ("fd00:20::2" if zone == "trusted" else "fd00:40::2") if ":" in address else ("10.1.2.11" if zone == "trusted" else "10.1.3.14")
             udp_packet(zone, source, 45003, address, 45004, zone)
             router.wait_until_succeeds(f"grep -x {zone} {control_log}")
         router.fail(f"grep -x blocked-dot {log_path}")
     router.succeed("ip netns exec wan python -m http.server 853 --bind 2001:db8:ffff::2 >/tmp/dot-v6-tcp.log 2>&1 &")
     router.wait_until_succeeds("ip netns exec wan curl -gfsS --max-time 2 http://[2001:db8:ffff::2]:853")
-    for zone in ("trusted", "iot"):
+    for zone in ("trusted", "av"):
         router.succeed(f"ip netns exec {zone} curl -gfsS --max-time 2 http://[2001:db8:ffff::2]:8081")
         router.fail(f"ip netns exec {zone} curl -gfsS --max-time 2 http://[2001:db8:ffff::2]:853")
 
     # Relayed discovery carries the client's source address, so ROCK's replies
     # arrive unsolicited; only its discovery socket may send them.
-    udp_server("iot", "10.1.3.56", 45005, "/tmp/remote-replies")
+    udp_server("av", "10.1.3.56", 45005, "/tmp/remote-replies")
     udp_packet("roon", "10.1.4.10", 9003, "10.1.3.56", 45005, "remote-reply")
     router.wait_until_succeeds("grep -x remote-reply /tmp/remote-replies")
     udp_server("trusted", "10.1.2.11", 45005, "/tmp/roon-replies")
@@ -381,13 +381,13 @@ pkgs.testers.runNixOSTest {
     udp_server("roon", "10.1.4.10", 9003, "/tmp/roon-discovery")
     udp_packet("trusted", "10.1.2.11", 45006, "10.1.4.10", 9003, "trusted-query")
     router.wait_until_succeeds("grep -x trusted-query /tmp/roon-discovery")
-    udp_packet("iot", "10.1.3.14", 45006, "10.1.4.10", 9003, "iot-query")
+    udp_packet("av", "10.1.3.14", 45006, "10.1.4.10", 9003, "av-query")
     router.sleep(1)
     router.fail("grep -E 'wrong-port|not-rock' /tmp/roon-replies")
-    router.fail("grep -x iot-query /tmp/roon-discovery")
+    router.fail("grep -x av-query /tmp/roon-discovery")
 
-    # Thread routing belongs to its infrastructure VLAN, never an IoT next hop.
-    router.succeed("ip netns exec iot ip -6 address add fd42:dfb5:24e4:1::2/64 dev peer nodad")
+    # Thread routing belongs to its infrastructure VLAN, never an AV next hop.
+    router.succeed("ip netns exec av ip -6 address add fd42:dfb5:24e4:1::2/64 dev peer nodad")
     router.succeed("ip -6 route add fd42:dfb5:24e4:1::/64 via fd00:40::2")
     router.fail("ip netns exec trusted curl -gfsS --max-time 2 http://[fd00:40::2]:8081")
     router.fail("ip netns exec trusted curl -gfsS --max-time 2 http://[fd42:dfb5:24e4:1::2]:8081")
@@ -400,13 +400,13 @@ pkgs.testers.runNixOSTest {
 
     # Check reservations, pool options, vendor discovery and boot selection
     # through actual DHCP exchanges, then repeat after reloading and restarting.
-    for zone in ("servers", "trusted", "guest", "iot", "roon", "lan", "untrusted", "automation"):
+    for zone in ("servers", "trusted", "guest", "av", "roon", "lan", "untrusted", "automation"):
         router.succeed(f"ip netns exec {zone} python /etc/gateway-dhcp.py {zone}")
     router.succeed("systemctl reload kea-dhcp4-server")
     router.succeed("systemctl restart kea-dhcp4-server")
     # A ROON host answering ping holds .239 without a lease Kea knows about.
     router.succeed("ip netns exec roon ip addr add 10.1.4.239/24 dev peer")
-    for zone in ("servers", "trusted", "guest", "iot", "roon", "lan", "untrusted", "automation"):
+    for zone in ("servers", "trusted", "guest", "av", "roon", "lan", "untrusted", "automation"):
         router.succeed(f"ip netns exec {zone} env OCCUPIED=10.1.4.239 python /etc/gateway-dhcp.py {zone}")
 
     # TFTP data connections traverse the conntrack helper rather than opening

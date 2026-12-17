@@ -2,7 +2,7 @@
 $TTL 5m
 $ORIGIN cbannister.casa.
 @ IN SOA gateway.cbannister.casa. gateway.cbannister.casa. (
-  2026121601       ; serial number; YYYYMMDDNN format
+  2026121701       ; serial number; YYYYMMDDNN format
   2h               ; refresh period
   1h               ; retry period
   14d              ; expire time
@@ -38,7 +38,7 @@ k8s-1                    IN  A  10.254.1.3
 k8s-2                    IN  A  10.254.1.5
 nas                      IN  A  10.254.1.101
 
-am6b                     IN  A  10.1.3.54
+am6b                     IN  CNAME  coreelec.av.dhcp.cbannister.casa.
 dev                      IN  A  10.1.2.15
 gaming                   IN  A  10.1.2.16
 bc250                    IN  A  10.1.2.57

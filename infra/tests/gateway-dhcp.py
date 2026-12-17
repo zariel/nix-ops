@@ -15,7 +15,7 @@ prefix, reserved_mac, reserved_ip, ntp, domain = {
     "guest": ("192.168.2", "64:4b:f0:37:f6:78", "192.168.2.11", False, False),
     "automation": ("10.1.50", "04:83:08:1e:5b:98", "10.1.50.19", True, True),
     "untrusted": ("10.1.31", "e8:16:56:1f:4e:22", "10.1.31.10", True, True),
-    "iot": ("10.1.3", "48:b0:2d:2b:14:03", "10.1.3.16", False, True),
+    "av": ("10.1.3", "48:b0:2d:2b:14:03", "10.1.3.16", False, True),
     "roon": ("10.1.4", "7e:7d:c6:c7:26:ac", "10.1.4.10", True, True),
     "lan": ("10.1.0", "0c:ea:14:e6:16:d5", "10.1.0.22", True, False),
 }[zone]
@@ -97,7 +97,7 @@ def exchange(mac, extra=(), requested=None, client_id=b"gateway-test"):
         sock.close()
 
 
-# The same MAC has different reservations on trusted and IoT.
+# The same MAC has different reservations on trusted and AV.
 exchange(reserved_mac, requested=reserved_ip)
 
 if zone == "servers":
@@ -128,7 +128,7 @@ assert options.get(43) == (bytes.fromhex("01040a010017") if zone == "lan" else N
 _, _, _, options = exchange(reserved_mac)
 assert 43 not in options
 
-if zone == "iot":
+if zone == "av":
     exchange("80:b5:4e:8f:29:03", requested="10.1.3.55")
     exchange("34:90:ea:c9:0d:6e", requested="10.1.3.56")
     exchange("90:0e:b3:fd:a1:46", requested="10.1.3.54")

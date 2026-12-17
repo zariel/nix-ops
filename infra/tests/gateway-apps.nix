@@ -67,7 +67,7 @@ pkgs.testers.runNixOSTest {
     for zone, interface, gateway_address, address in (
         ("trusted", "bond0.20", "10.1.2.1", "10.1.2.11"),
         ("servers", "bond0.10", "10.1.1.1", "10.1.1.31"),
-        ("iot", "bond0.40", "10.1.3.1", "10.1.3.14"),
+        ("av", "bond0.40", "10.1.3.1", "10.1.3.14"),
         ("lan", "bond0.100", "10.1.0.1", "10.1.0.22"),
         ("guest", "bond0.30", "192.168.2.1", "192.168.2.11"),
         ("wan", "wan0", "198.18.0.1", "198.18.0.2"),

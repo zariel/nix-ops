@@ -142,69 +142,73 @@ in
           ];
         }
       ];
-      subnet4 = lib.mapAttrsToList (zone: subnet: {
-        inherit (subnet) id;
-        interface = "bond0.${toString subnet.id}";
-        subnet = "${subnet.prefix}.0/24";
-        pools = [
-          {
-            pool = "${subnet.prefix}.200 - ${subnet.prefix}.${
-              if zone == "roon" then
-                "239"
-              else if
-                builtins.elem zone [
-                  "automation"
-                  "untrusted"
-                ]
-              then
-                "249"
-              else
-                "254"
-            }";
-          }
-        ];
-        valid-lifetime = if zone == "guest" then 3600 else 28800;
-        ddns-qualifying-suffix = "${zone}.${dns.domain}";
-        reservations = lib.mapAttrsToList (name: values: {
-          hostname = name;
-          hw-address = builtins.elemAt values 0;
-          ip-address = builtins.elemAt values 1;
-        }) reservations.${zone};
-        option-data = [
-          {
-            name = "routers";
-            data = "${subnet.prefix}.1";
-          }
-        ]
-        ++
-          lib.optional
-            (builtins.elem zone [
-              "servers"
-              "trusted"
-              "automation"
-              "untrusted"
-              "roon"
-              "lan"
-            ])
+      subnet4 = lib.mapAttrsToList (
+        zone: subnet:
+        {
+          inherit (subnet) id;
+          interface = "bond0.${toString subnet.id}";
+          subnet = "${subnet.prefix}.0/24";
+          pools = [
             {
-              name = "ntp-servers";
-              data = addresses.ntp;
+              pool = "${subnet.prefix}.200 - ${subnet.prefix}.${
+                if zone == "roon" then
+                  "239"
+                else if
+                  builtins.elem zone [
+                    "automation"
+                    "untrusted"
+                  ]
+                then
+                  "249"
+                else
+                  "254"
+              }";
             }
-        ++
-          lib.optional
-            (builtins.elem zone [
-              "servers"
-              "trusted"
-              "iot"
-              "automation"
-              "untrusted"
-              "roon"
-            ])
+          ];
+          valid-lifetime = if zone == "guest" then 3600 else 28800;
+          ddns-qualifying-suffix = "${zone}.${dns.domain}";
+          reservations = lib.mapAttrsToList (name: values: {
+            hostname = name;
+            hw-address = builtins.elemAt values 0;
+            ip-address = builtins.elemAt values 1;
+          }) reservations.${zone};
+          option-data = [
             {
-              name = "domain-name";
-              data = "cbannister.casa";
-            };
-      }) subnets;
+              name = "routers";
+              data = "${subnet.prefix}.1";
+            }
+          ]
+          ++
+            lib.optional
+              (builtins.elem zone [
+                "servers"
+                "trusted"
+                "automation"
+                "untrusted"
+                "roon"
+                "lan"
+              ])
+              {
+                name = "ntp-servers";
+                data = addresses.ntp;
+              }
+          ++
+            lib.optional
+              (builtins.elem zone [
+                "servers"
+                "trusted"
+                "av"
+                "automation"
+                "untrusted"
+                "roon"
+              ])
+              {
+                name = "domain-name";
+                data = "cbannister.casa";
+              };
+        }
+        // lib.optionalAttrs (zone == "av") { ddns-ttl = 300; }
+      ) subnets;
     };
   };
 

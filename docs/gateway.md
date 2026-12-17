@@ -60,7 +60,7 @@ WAN state is not a condition, because the backup has no WAN either.
   removal of the summary route withdraws the block.
 - Matchbox serves only `10.5.0.8:80`, as the unprivileged `matchbox` user.
   Its private mount namespace exposes the boot data read-only. The firewall
-  allows HTTP from trusted, servers, management and IoT, and permits only
+  allows HTTP from trusted, servers, management and AV, and permits only
   tracked replies from the service identity. Guest and WAN requests are denied.
 
 Kea is configured through `services.kea.dhcp4.settings`; NixOS generates its
@@ -333,8 +333,8 @@ back. Nothing is reflected in the other direction.
 
 | Services | Clients | Devices | Purpose |
 | --- | --- | --- | --- |
-| `_hap._tcp`, `_hap._udp`, `_airplay._tcp`, `_raop._tcp`, `_ipp._tcp`, `_printer._tcp`, `_companion-link._tcp` | Trusted | IoT | Apple Home hubs, iPhones and Macs on Trusted control HomeKit accessories and AirPlay receivers on IoT. IoT may open only AirPlay return connections to Trusted, so it has no use for Trusted's services. |
-| `_meshcop._udp`, `_matter._tcp`, `_matterc._udp`, `_matterd._udp` | Trusted, IoT, OTBR, Matter controllers | the same VLANs | Thread border routers, Matter controllers and devices discover each other in every direction, as before. |
+| `_hap._tcp`, `_hap._udp`, `_airplay._tcp`, `_raop._tcp`, `_ipp._tcp`, `_printer._tcp`, `_companion-link._tcp` | Trusted | AV | Apple Home hubs, iPhones and Macs on Trusted control HomeKit accessories and AirPlay receivers on AV. AV may open only AirPlay return connections to Trusted, so it has no use for Trusted's services. |
+| `_meshcop._udp`, `_matter._tcp`, `_matterc._udp`, `_matterd._udp` | Trusted, AV, OTBR, Matter controllers | the same VLANs | Thread border routers, Matter controllers and devices discover each other in every direction, as before. |
 | `_musc._tcp` | Trusted | ROON | The BluOS app on Trusted finds the Bluesound players. Their Spotify, TIDAL, Qobuz Connect and AirPlay advertisements stay on ROON. |
 
 Re-emitted mDNS is sourced from the gateway's own address on the egress VLAN
@@ -395,7 +395,7 @@ SSH and TFTP rules are defined at the top of the policy file. Use
 
 IPv4 pings follow zone trust, as in VyOS's ping policy. `pingTargets` lists
 the zones each zone may ping: the gateway every zone, Trusted every internal
-zone, management, transit and servers the zones they operate, and guest, IoT
+zone, management, transit and servers the zones they operate, and guest, AV
 and ROON only the gateway. Each permitted pair gets one echo-request rule ahead
 of its other rules, created if the pair has none; new pings to the gateway are
 limited to 10/second with a burst of 20. As on VyOS, established/related
@@ -546,7 +546,7 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   [out-of-band network](oob-network.md#gateway-oob-nic).
 - WAN IPv6 DHCP/RA and prefix assignment to `dum99` are disabled by
   `ipv6WanEnabled` in `network.nix` until Hyperoptic fixes its failing advertised
-  upstream gateway. Trusted and IoT retain ULA addressing and advertisements
+  upstream gateway. Trusted and AV retain ULA addressing and advertisements
   for Matter, including site and Thread routes, with no IPv6 default route.
   IPv6 DNS advertisements remain disabled until the DNS VIP is reachable
   through the ICX. ISP global prefixes are not advertised to LANs. The planned
@@ -559,9 +559,9 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   including WireGuard peers, may reach every ROON device. Only `_musc._tcp` is
   reflected from ROON, to Trusted; unlike VyOS's shared Avahi allow-list, ROON
   neither receives nor emits the Apple, printing, Thread or Matter services.
-- DNS interception redirects IPv4 trusted, IoT and WireGuard requests to
+- DNS interception redirects IPv4 trusted, AV and WireGuard requests to
   `10.254.253.53`, exempting both IPv4 DNS VIPs. IPv6 DNS interception is removed.
-  Trusted and IoT WAN policy blocks TCP and UDP port 853 for both families.
+  Trusted and AV WAN policy blocks TCP and UDP port 853 for both families.
   The management NTP redirect matches
   `bond0.100`, correcting the old `bond0` match.
 - IPv6 from transit reaches the router only as ICMPv6; transit carries no IPv6
@@ -607,13 +607,13 @@ an outage for its initial OS replacement and eventual kernel maintenance.
 - mDNS reflection is granted per service and direction between VLAN pairs,
   instead of through VyOS's one Avahi allow-list across every reflector
   interface; see [mDNS reflection](#mdns). Trusted's own HomeKit,
-  AirPlay, printing and companion-link advertisements no longer reach IoT.
+  AirPlay, printing and companion-link advertisements no longer reach AV.
   Legacy unicast mDNS queriers, which ask from ephemeral ports, are not served.
 - Node exporter listens only on `10.5.0.11`. Routed pod access includes PDU
   and IPMI HTTPS certificate uploads, UniFi controller HTTPS at `10.1.0.23` and
   the existing Proxmox management ports.
-- IPv4 PIM is passive on Trusted, IoT and ROON. IPv6 PIM is passive on Trusted
-  and IoT. FRR remains the IGMP and MLD querier on those networks without
+- IPv4 PIM is passive on Trusted, AV and ROON. IPv6 PIM is passive on Trusted
+  and AV. FRR remains the IGMP and MLD querier on those networks without
   sending PIM control traffic.
 - The pinned 6.18 kernel includes the 6.18.56 fix for
   [CVE-2026-98432](https://kernel.googlesource.com/pub/scm/linux/security/vulns/+/refs/heads/master/cve/published/2026/CVE-2026-98432.mbox).
@@ -726,7 +726,7 @@ Then verify LACP members, VLAN MTUs, WAN lease/default routes, IPv6 PD,
 all four BGP peers, learned DNS/service routes, DHCP renewals in each VLAN,
 BIOS/UEFI/iPXE boot, WireGuard, UniFi adoption, mDNS/Thread, Roon discovery from
 Trusted clients, blocked public Roon ARC access,
-torrent forwarding and CAKE latency. Test guest/IoT isolation from real clients too.
+torrent forwarding and CAKE latency. Test guest/AV isolation from real clients too.
 The isolated VM checks cover packet policy, native application startup, namespace
 isolation and BGP route installation/withdrawal through an independent peer's
 kernel routing table. `gateway-deploy` switches the running system to a new

@@ -3,7 +3,7 @@ let
   addresses = (import ../../../roles/gateway-services/settings.nix).addresses;
   dhcpDns = import ../../../roles/dhcp-dns/settings.nix { inherit lib; };
   network = import ../../../lib/network.nix;
-  remote = builtins.elemAt (import ./reservations.nix).iot.ufc-remote 1;
+  remote = builtins.elemAt (import ./reservations.nix).av.ufc-remote 1;
   rock = builtins.elemAt (import ./reservations.nix).roon.rock 1;
   bluesoundPlayers = map (reservation: builtins.elemAt reservation 1) (
     with (import ./reservations.nix).roon;
@@ -39,7 +39,7 @@ let
     guest = [ "bond0.30" ];
     untrusted = [ "bond0.31" ];
     automation = [ "bond0.50" ];
-    iot = [ "bond0.40" ];
+    av = [ "bond0.40" ];
     roon = [ "bond0.60" ];
     thread = [ "bond0.1100" ];
     matter = [ "bond0.1101" ];
@@ -114,7 +114,7 @@ let
       "trusted"
       "lan"
       "servers"
-      "iot"
+      "av"
       "roon"
       "guest"
       "transit"
@@ -123,7 +123,7 @@ let
       "local"
       "lan"
       "servers"
-      "iot"
+      "av"
       "roon"
       "guest"
       "transit"
@@ -138,15 +138,15 @@ let
       "trusted"
       "servers"
       "lan"
-      "iot"
+      "av"
     ];
     servers = [
       "local"
       "trusted"
-      "iot"
+      "av"
       "transit"
     ];
-    iot = [ "local" ];
+    av = [ "local" ];
     guest = [ "local" ];
     roon = [ "local" ];
   };
@@ -298,7 +298,7 @@ in
     guest.to.local = [ dhcp ];
     guest.to.transit = [ dns4 ];
     guest.to.wan = [ accept ];
-    iot.to.local = [
+    av.to.local = [
       (tcp {
         daddr = addresses.matchbox;
         dport = 80;
@@ -311,7 +311,7 @@ in
         comment = "Multicast membership";
       }
     ];
-    iot.to.roon = [
+    av.to.roon = [
       (tcp {
         saddr = remote;
         daddr = rock;
@@ -319,7 +319,7 @@ in
         comment = "Unfolded Circle Roon Core API";
       })
     ];
-    iot.to.transit = [
+    av.to.transit = [
       dns4
       (tcp {
         daddr = setRef "k8s_ingress";
@@ -340,7 +340,7 @@ in
         comment = "Unfolded Circle Home Assistant ingress";
       })
     ];
-    iot.to.trusted = [
+    av.to.trusted = [
       (tcpUdp {
         daddr = setRef "airplay_sources";
         dport = setRef "airplay_ports";
@@ -348,7 +348,7 @@ in
         comment = "AirPlay";
       })
     ];
-    iot.to.wan = [
+    av.to.wan = [
       blockDot
       accept
     ];
@@ -392,7 +392,7 @@ in
         comment = "Multicast membership";
       }
     ];
-    local.to.iot = [
+    local.to.av = [
       {
         l4proto = "igmp";
         comment = "Multicast membership";
@@ -493,7 +493,7 @@ in
     ];
     # Relayed discovery keeps the client's source address, so ROCK replies
     # directly to the client's sending socket.
-    roon.to.iot = [
+    roon.to.av = [
       (udp {
         saddr = rock;
         sport = 9003;
@@ -568,7 +568,7 @@ in
         comment = "Load balancer services";
       })
     ];
-    servers.to.iot = [
+    servers.to.av = [
       (tcp {
         daddr = "10.1.3.54";
         dport = 9100;
@@ -676,7 +676,7 @@ in
         comment = "Model API";
       })
     ];
-    transit.to.iot = [
+    transit.to.av = [
       (tcp {
         saddr = setRef "transit_pods";
         daddr = "10.1.3.54";
@@ -767,7 +767,7 @@ in
         comment = "DNS servers";
       }
     ];
-    trusted.to.iot = [ accept ];
+    trusted.to.av = [ accept ];
     trusted.to.lan = [ accept ];
     trusted.to.local = [
       (tcp {
@@ -870,22 +870,22 @@ in
         to = lib.genAttrs (lib.remove source internalIpv6) (_: [ icmp6 ]);
       }))
       {
-        iot.to.local = [
+        av.to.local = [
           (icmpv6 {
             icmpv6Type = "nd-router-advert";
             verdict = "drop";
-            comment = "Ignore IoT router advertisements";
+            comment = "Ignore AV router advertisements";
           })
           icmp6
         ];
-        iot.to.transit = [
+        av.to.transit = [
           icmp6
         ];
-        iot.to.wan = [
+        av.to.wan = [
           blockDot
           accept
         ];
-        local.to.iot = [
+        local.to.av = [
           icmp6
         ];
         local.to.transit = [
@@ -990,14 +990,14 @@ in
             daddr = "fd74:f571:d3bd:1061::2";
           })
         ];
-        matter.to.iot = [
+        matter.to.av = [
           icmp6
           (udp {
             saddr = "fd74:f571:d3bd:1061::2";
             daddr = "fd74:f571:d3bd:40::/64";
           })
         ];
-        iot.to.matter = [
+        av.to.matter = [
           icmp6
           (udp {
             saddr = "fd74:f571:d3bd:40::/64";
@@ -1071,7 +1071,7 @@ in
                   comment = "DHCPv6 client";
                 })
               ];
-              iot = lib.optionals wanIpv6 [
+              av = lib.optionals wanIpv6 [
                 (tcpUdp {
                   daddr = {
                     mask = "::ffff:ffff:ffff:ffff";

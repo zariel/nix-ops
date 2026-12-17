@@ -119,7 +119,7 @@ client.fail("grep other-port /tmp/rock-9004")
 for namespace, vlan, address in (
     ("thread", 1100, "fd74:f571:d3bd:1060::2"),
     ("matter", 1101, "fd74:f571:d3bd:1061::2"),
-    ("iot", 40, "fd74:f571:d3bd:40::2"),
+    ("av", 40, "fd74:f571:d3bd:40::2"),
 ):
     client.succeed(f"ip netns add {namespace}; ip link add {namespace} link eth1 type vlan id {vlan}")
     if namespace == "thread":
@@ -150,8 +150,8 @@ primary.succeed("test -z \"$(ip -6 route show fd42:dfb5:24e4::/48)\"")
 primary.fail("ip -6 addr show dev bond0.1100 | grep fd00:dead")
 primary.succeed("test $(cat /sys/class/net/bond0.1100/mtu) = 1500")
 
-# Router advertisements on the old IoT path never establish Thread routing.
-advertise("iot", mac="0a:92:17:bd:44:6e")
+# Router advertisements on the old AV path never establish Thread routing.
+advertise("av", mac="0a:92:17:bd:44:6e")
 primary.succeed("ip -6 route show fd42:dfb5:24e4:1::/64 | grep bond0.1100")
 primary.fail("ip -6 route show fd42:dfb5:24e4:1::/64 | grep bond0.40")
 
@@ -160,7 +160,7 @@ for namespace, address in (
     ("thread", "fd42:dfb5:24e4:1::2"),
     ("thread", "fd74:f571:d3bd:1060::2"),
     ("matter", "fd74:f571:d3bd:1061::2"),
-    ("iot", "fd74:f571:d3bd:40::2"),
+    ("av", "fd74:f571:d3bd:40::2"),
 ):
     client.succeed(f"ip netns exec {namespace} python /etc/gateway-matter.py serve {address} >/tmp/{namespace}-udp.log 2>&1 &")
 client.succeed("python /etc/gateway-matter.py serve fd74:f571:d3bd:20::10 >/tmp/trusted-udp.log 2>&1 &")
@@ -168,7 +168,7 @@ for source, destination in (
     ("matter", "fd42:dfb5:24e4:1::2"),
     ("thread", "fd74:f571:d3bd:1061::2"),
     ("matter", "fd74:f571:d3bd:40::2"),
-    ("iot", "fd74:f571:d3bd:1061::2"),
+    ("av", "fd74:f571:d3bd:1061::2"),
     ("thread", "fd74:f571:d3bd:20::10"),
 ):
     bind = " fd42:dfb5:24e4:1::2" if source == "thread" else ""
@@ -176,7 +176,7 @@ for source, destination in (
 client.succeed("python /etc/gateway-matter.py probe fd42:dfb5:24e4:1::2")
 client.succeed("python /etc/gateway-matter.py probe fd74:f571:d3bd:1060::2")
 client.succeed("python /etc/gateway-matter.py probe fd74:f571:d3bd:1061::2")
-client.fail("ip netns exec iot python /etc/gateway-matter.py probe fd42:dfb5:24e4:1::2")
+client.fail("ip netns exec av python /etc/gateway-matter.py probe fd42:dfb5:24e4:1::2")
 client.fail("ip netns exec matter python /etc/gateway-matter.py probe fd74:f571:d3bd:1060::2")
 client.succeed("ip -n matter -6 addr add fd74:f571:d3bd:1061::3/64 dev peer nodad")
 client.fail("ip netns exec matter python /etc/gateway-matter.py probe fd42:dfb5:24e4:1::2 fd74:f571:d3bd:1061::3")
@@ -192,25 +192,25 @@ primary.wait_until_succeeds("ip -6 route show fd42:dfb5:24e4:1::/64 | grep bond0
 
 primary.wait_for_unit("discovery-reflector.service")
 matter = "python /etc/gateway-matter.py"
-for namespace in ("thread", "matter", "iot"):
+for namespace in ("thread", "matter", "av"):
     client.succeed(f"ip netns exec {namespace} python /etc/gateway-matter.py mdns-listen peer /tmp/{namespace}-mdns >/tmp/{namespace}-mdns.log 2>&1 &")
     client.wait_until_succeeds(f"test -e /tmp/{namespace}-mdns")
 client.succeed("python /etc/gateway-matter.py mdns-announce trusted _meshcop._udp.local")
-for namespace in ("thread", "matter", "iot"):
+for namespace in ("thread", "matter", "av"):
     client.wait_until_succeeds(f"grep -q meshcop /tmp/{namespace}-mdns")
 client.succeed("python /etc/gateway-matter.py mdns-announce trusted _unlisted._tcp.local")
 client.sleep(2)
-for namespace in ("thread", "matter", "iot"):
+for namespace in ("thread", "matter", "av"):
     client.fail(f"grep -q unlisted /tmp/{namespace}-mdns")
 
-# Apple Home and AirPlay services cross only from IoT devices to Trusted clients.
+# Apple Home and AirPlay services cross only from AV devices to Trusted clients.
 client.succeed(f"{matter} mdns-listen trusted /tmp/trusted-mdns >/tmp/trusted-mdns.log 2>&1 &")
 client.wait_until_succeeds("test -e /tmp/trusted-mdns")
-client.succeed(f"ip netns exec iot {matter} mdns-announce peer _airplay._tcp.local")
+client.succeed(f"ip netns exec av {matter} mdns-announce peer _airplay._tcp.local")
 client.wait_until_succeeds("grep -q _airplay /tmp/trusted-mdns")
 client.succeed(f"{matter} mdns-announce trusted _hap._tcp.local")
 client.sleep(2)
-client.fail("grep -q _hap /tmp/iot-mdns")
+client.fail("grep -q _hap /tmp/av-mdns")
 
 # ROON reflects over IPv4, and only the BluOS controller service reaches
 # Trusted: the players' AirPlay advertisements stay on ROON.

@@ -49,7 +49,7 @@ let
     }
     {
       # Thread border routers, Matter controllers and Matter devices find each
-      # other across Trusted, IoT and the OTBR and controller VLANs.
+      # other across Trusted, AV and the OTBR and controller VLANs.
       clients = threadMatter;
       devices = threadMatter;
       services = [

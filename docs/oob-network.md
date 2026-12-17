@@ -59,7 +59,7 @@ octet.
 Beefchunk routes the OOB prefix to every BGP neighbour through
 `redistribute connected`, and the Kubernetes nodes, DNS VMs and NAS reach it
 without passing the gateway's firewall. Beefchunk's ACLs are therefore the
-policy boundary for every flow into or out of OOB. Trusted and IoT clients
+policy boundary for every flow into or out of OOB. Trusted and AV clients
 still cross the gateway policy first.
 
 FastIron 09.0.10 binds ACLs to the VLAN, not to the `ve`: since 08.0.95

@@ -21,7 +21,7 @@ let
       id = 50;
       prefix = "10.1.50";
     };
-    iot = {
+    av = {
       id = 40;
       prefix = "10.1.3";
     };
