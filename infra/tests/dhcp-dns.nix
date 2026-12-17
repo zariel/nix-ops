@@ -121,7 +121,7 @@ pkgs.testers.runNixOSTest {
         # records remain independently managed.
         node.succeed("dig @127.0.53.10 4.1.10.in-addr.arpa SOA +short | grep '2592000'")
         answer(node, "rock.cbannister.casa A", "10.1.4.10")
-        answer(node, "am6b.cbannister.casa CNAME", "coreelec.av.dhcp.cbannister.casa.")
+        answer(node, "am6b.cbannister.casa A", am6b)
 
     # Neither unsigned clients nor the update key can change zone authority.
     router.fail("printf 'server 127.0.0.1\\nzone 2.1.10.in-addr.arpa\\nupdate add 99.2.1.10.in-addr.arpa 60 PTR forged.cbannister.casa.\\nsend\\n' | nsupdate")
