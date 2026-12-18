@@ -585,7 +585,7 @@ in
     {
       type = "nfs";
       mountConfig = {
-        Options = "noatime";
+        Options = "noatime,vers=4.2,nconnect=8,rsize=1048576,wsize=1048576";
       };
       what = "nas.cbannister.casa:/mnt/bighorse/arr";
       where = "/mnt/bighorse/arr";
