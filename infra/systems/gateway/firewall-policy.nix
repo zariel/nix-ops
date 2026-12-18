@@ -671,9 +671,12 @@ in
       })
       (tcp {
         daddr = "10.1.1.55";
-        dport = 11434;
+        dport = [
+          11434
+          8443
+        ];
         saddr = setRef "transit_pods";
-        comment = "Model API";
+        comment = "Ollama and ComfyUI gateway mutual TLS";
       })
     ];
     transit.to.av = [
