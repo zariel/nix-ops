@@ -113,9 +113,9 @@ hardware lockup can prevent the final message from being emitted.
 
 ## Verify idle power management
 
-Ollama unloads models after one minute without requests, releasing the CUDA
-workload. The next request reloads the model, adding startup latency. Clients
-can override this timeout with the API's `keep_alive` parameter; see the
+Ollama keeps models loaded for five minutes after the last request so that
+follow-up messages can reuse the model. To release VRAM for ComfyUI sooner,
+clients can set `keep_alive` to `0` on the last request. See the
 [Ollama FAQ](https://docs.ollama.com/faq#how-do-i-keep-a-model-loaded-in-memory-or-make-it-unload-immediately).
 
 NVIDIA persistence is disabled. The driver requests runtime D3 power management,
@@ -124,7 +124,7 @@ passed-through audio function. Full power-off requires hardware and ACPI
 support exposed to the VM; if unavailable, the GPU uses its built-in idle
 power management. See [NVIDIA runtime power management](https://download.nvidia.com/XFree86/Linux-x86_64/595.104.02/README/dynamicpowermanagement.html).
 
-After inference, leave the service idle for more than one minute. Confirm
+After inference, leave the service idle for more than five minutes. Confirm
 that `ollama ps` no longer lists the model, then inspect the driver's support
 status and the kernel's runtime state:
 

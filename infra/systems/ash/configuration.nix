@@ -60,7 +60,7 @@ in
       OLLAMA_CONTEXT_LENGTH = "8192";
       OLLAMA_NUM_PARALLEL = "1";
       OLLAMA_MAX_LOADED_MODELS = "2";
-      OLLAMA_KEEP_ALIVE = "1m";
+      OLLAMA_KEEP_ALIVE = "5m";
     };
   };
 }
