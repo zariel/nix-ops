@@ -21,6 +21,7 @@ in
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
     ./disk-config.nix
+    ./local-ai.nix
     ./network.nix
   ];
 
