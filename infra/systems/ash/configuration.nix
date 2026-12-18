@@ -47,6 +47,10 @@ in
     ACTION=="unbind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", TEST=="power/control", ATTR{power/control}="on"
   '';
 
+  environment.systemPackages = with pkgs; [
+    nvtop
+  ];
+
   services.ollama = {
     enable = true;
     package = pkgs.ollama-cuda;
