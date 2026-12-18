@@ -198,8 +198,7 @@ in
       # Work around the invisible greeter cursor with Weston (SDDM #2214).
       compositor = "kwin";
     };
-    # Match Niri's scale on the 4K monitor.
-    settings.General.GreeterEnvironment = "QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_SCALE_FACTOR=1.5";
+    settings.General.GreeterEnvironment = "QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_SCALE_FACTOR=1.25";
   };
 
   # A greeter started without a monitor can stay grey after the KVM returns.
