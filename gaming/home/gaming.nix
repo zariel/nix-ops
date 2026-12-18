@@ -27,7 +27,7 @@ in
     goverlay
     umu-launcher
 
-    nvtop
+    (nvtop.override { amd = true; })
     corectrl
 
     # dovi-tool
