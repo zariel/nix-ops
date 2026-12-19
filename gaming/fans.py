@@ -8,6 +8,7 @@ from collections import deque
 from pathlib import Path
 
 CPU_FULL_TEMP = 85
+HYSTERESIS = 3
 
 
 def hwmon(chip):
@@ -41,25 +42,39 @@ def cpu_curve(temp):
     return min(100, round(80 + (temp - 75) * 20 / (CPU_FULL_TEMP - 75)))
 
 
-def cpu_demand(package, average, previous):
-    # React to a hot package immediately. Both readings must cool before release.
-    hysteresis = 3
-    if package >= CPU_FULL_TEMP or (
-        previous == 100 and package >= CPU_FULL_TEMP - hysteresis
-    ):
-        return 100
-    rising = cpu_curve(average)
+def rear_curve(temp):
+    # Full exhaust made little difference at 340 W. Reserve it for high temperatures.
+    if temp <= 60:
+        return max(25, round(25 + (temp - 40) * 0.5))
+    if temp <= 75:
+        return round(35 + (temp - 60) * 10 / 15)
+    if temp <= 85:
+        return round(45 + (temp - 75) * 1.5)
+    return min(100, round(60 + (temp - 85) * 4))
+
+
+def with_hysteresis(curve, temp, previous):
+    rising = curve(temp)
     if previous is None or rising >= previous:
         return rising
-    # Hold the previous duty until the average crosses the falling curve.
-    return min(previous, cpu_curve(average + hysteresis))
+    # Hold the previous duty until the temperature crosses the falling curve.
+    return min(previous, curve(temp + HYSTERESIS))
+
+
+def cpu_demand(package, average, previous):
+    # React to a hot package immediately. Both readings must cool before release.
+    if package >= CPU_FULL_TEMP or (
+        previous == 100 and package >= CPU_FULL_TEMP - HYSTERESIS
+    ):
+        return 100
+    return with_hysteresis(cpu_curve, average, previous)
 
 
 def control(board, channel):
     cpu = hwmon("coretemp")
     if (cpu / "temp1_label").read_text().strip() != "Package id 0":
         raise RuntimeError("Unexpected CPU sensor layout")
-    if channel == 1:
+    if channel != 2:
         gpu = hwmon("amdgpu")
         if (gpu / "temp2_label").read_text().strip() != "junction":
             raise RuntimeError("Unexpected GPU sensor layout")
@@ -74,21 +89,24 @@ def control(board, channel):
 
     notify = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     notify.connect(os.environ["NOTIFY_SOCKET"].replace("@", "\0", 1))
-    # React faster at the cooler while retaining ten seconds of smoothing at the intake.
-    interval, samples = (2, 5) if channel == 1 else (1, 3)
+    # React faster at the cooler while smoothing CPU spikes at both case fans.
+    interval, samples = (1, 3) if channel == 2 else (2, 5)
     history = deque(maxlen=samples)
     duty = None
     while True:
         package = temperature(cpu / "temp1_input")
         history.append(package)
         average = sum(history) / len(history)
-        if channel == 1:
-            hot = temperature(gpu / "temp2_input")
-            target = front_demand(hot, average)
-            source = f"GPU hotspot {hot:.0f}°C"
-        else:
+        if channel == 2:
             target = cpu_demand(package, average, duty)
             source = f"CPU package {package:.0f}°C"
+        else:
+            hot = temperature(gpu / "temp2_input")
+            if channel == 1:
+                target = front_demand(hot, average)
+            else:
+                target = with_hysteresis(rear_curve, max(hot, average), duty)
+            source = f"GPU hotspot {hot:.0f}°C"
         rpm = int((board / f"fan{channel}_input").read_text())
         full = Path("full").exists()
         if full or rpm == 0:
@@ -120,7 +138,7 @@ def control(board, channel):
 
 
 if __name__ == "__main__":
-    channel = {"front-fans": 1, "cpu-fans": 2}[sys.argv[1]]
+    channel = {"front-fans": 1, "cpu-fans": 2, "rear-fans": 4}[sys.argv[1]]
     if sys.argv[2:] == ["restore"]:
         if Path("owned").exists():
             enable = hwmon("nct6798") / f"pwm{channel}_enable"

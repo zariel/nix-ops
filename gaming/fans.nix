@@ -3,6 +3,7 @@
 let
   controllers = {
     front-fans = "Control the Meshify 3 front intake from GPU and CPU temperatures";
+    rear-fans = "Control the Meshify 3 rear exhaust from GPU and CPU temperatures";
     cpu-fans = "Control the CPU cooler from package temperature";
   };
 in
