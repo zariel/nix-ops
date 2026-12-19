@@ -14,6 +14,12 @@ let
   gamemodeSteamCompat = import ./pkgs/gamemode-steam-compat.nix { inherit pkgs; };
   protonGeBin10 = pkgs.callPackage ./pkgs/proton-ge-bin-10.nix { };
   wakeDisplays = pkgs.callPackage ./pkgs/wake-displays.nix { };
+  gpuProfile = pkgs.writeTextFile {
+    name = "gpu-profile";
+    destination = "/bin/gpu-profile";
+    executable = true;
+    text = "#!${pkgs.python3}/bin/python3 -I\n" + builtins.readFile ./radeon.py;
+  };
   toml = pkgs.formats.toml { };
 in
 {
@@ -460,6 +466,18 @@ in
     '';
   };
 
+  systemd.services.gpu-profile = {
+    description = "Set the ASUS RX 9070 XT boot profile";
+    wantedBy = [ "multi-user.target" ];
+    # The fan curve and clocks share the driver's OverDrive commit operation.
+    after = [ "gpu-fan-curve.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${gpuProfile}/bin/gpu-profile 1325";
+    };
+  };
+
   boot.loader.systemd-boot.memtest86.enable = true;
 
   # Make Intel RAPL power usage readable for mangohud
@@ -477,6 +495,7 @@ in
   # List packages installed in system profile. To search, run:
   # $ nix search wget
   environment.systemPackages = with pkgs; [
+    gpuProfile
     helix
     nil
     htop
