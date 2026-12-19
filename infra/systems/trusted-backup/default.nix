@@ -19,6 +19,10 @@ in
   networking.hostName = "trusted-backup";
   networking.useDHCP = false;
   networking.nameservers = [ network.dnsVip ];
+  networking.timeServers = [
+    (import ../../../roles/gateway-services/settings.nix).addresses.ntp
+    network.beefchunkNtp
+  ];
   services.resolved.enable = true;
   services.qemuGuest.enable = true;
 

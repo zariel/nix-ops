@@ -80,6 +80,11 @@ in
   };
 
   config = mkIf cfg.enable {
+    networking.timeServers = [
+      (import ../gateway-services/settings.nix).addresses.ntp
+      network.beefchunkNtp
+    ];
+
     # Configure VIP dummy interfaces
     systemd.network = {
       enable = true;

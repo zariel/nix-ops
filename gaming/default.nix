@@ -148,11 +148,6 @@ in
 
   networking.firewall.enable = false;
 
-  services.timesyncd = {
-    enable = true;
-    servers = [ "10.254.254.1" ];
-  };
-
   # Set your time zone.
   time.timeZone = "Europe/London";
 
