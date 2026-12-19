@@ -30,7 +30,7 @@ async def install():
         name="Illustrated",
         base_model_id="creative-12b",
         meta={"filterIds": [function.id], "description": "Illustrate each reply with Chroma on Ash."},
-        params={"function_calling": "legacy"},
+        params={"function_calling": "legacy", "compact_token_threshold": 18000},
     )
     current = await Models.get_model_by_id(model.id)
     if current and (

@@ -38,6 +38,13 @@ let
     }
   '';
   podman = lib.getExe config.virtualisation.podman.package;
+  creative = {
+    model = "/models/creative-12b-iq8r.rad";
+    max-num-seqs = 1;
+    max-model-len = 24576;
+    max-num-batched-tokens = 2048;
+    kv-cache-dtype = "i8";
+  };
   radianceConfig = (pkgs.formats.yaml { }).generate "radiance.yaml" {
     server = {
       host = "0.0.0.0";
@@ -61,12 +68,12 @@ let
         max-model-len = 8192;
         kv-cache-dtype = "i8";
       };
-      creative-12b = {
-        model = "/models/creative-12b-iq8r.rad";
-        max-num-seqs = 1;
-        max-model-len = 16384;
-        max-num-batched-tokens = 2048;
-        kv-cache-dtype = "i8";
+      creative-12b = creative;
+      # Manual compaction resends the history plus summarisation instructions.
+      creative-recovery = creative // {
+        max-model-len = 28672;
+        # Leave room for the next turn when switching back to the normal profile.
+        max-tokens-cap = 1536;
       };
       sdxl = {
         model = "/models/sdxl.rad";
@@ -78,6 +85,7 @@ let
     groups.inference.exclusive = [
       "minicpm5-2b"
       "creative-12b"
+      "creative-recovery"
       "sdxl"
       "breeze-tts2"
     ];
@@ -181,7 +189,7 @@ in
   ];
 
   # Existing WebUI database settings take precedence over environment defaults.
-  # Update only the search settings once the application has finished migrations.
+  # Wait for migrations before updating settings and versioned model presets.
   systemd.services.open-webui.postStart = ''
     ${lib.getExe pkgs.curl} --fail --silent --retry 30 --retry-all-errors --retry-delay 2 --max-time 3 --retry-max-time 120 http://127.0.0.1:3000/ready >/dev/null
     ${podman} exec -i open-webui sh -c '
@@ -191,12 +199,27 @@ in
     import asyncio
     import os
     from open_webui.models.config import Config
+    from open_webui.models.models import ModelForm, Models
 
-    asyncio.run(Config.upsert({
-        "web.search.enable": True,
-        "web.search.engine": "searxng",
-        "web.search.searxng_query_url": os.environ["SEARXNG_QUERY_URL"],
-    }))
+    async def configure():
+        await Config.upsert({
+            "web.search.enable": True,
+            "web.search.engine": "searxng",
+            "web.search.searxng_query_url": os.environ["SEARXNG_QUERY_URL"],
+            "chat.context_compaction.enable": True,
+        })
+
+        # WebUI resolves the threshold on the selected preset, not its base.
+        for model_id in ("creative-12b", "impish-bloodmoon-12b", "bloodmoon-illustrated", "illustrated"):
+            model = await Models.get_model_by_id(model_id)
+            if not model or (model.base_model_id or model.id) != "creative-12b":
+                continue
+            data = model.model_dump()
+            if data["params"].get("compact_token_threshold") != 18000:
+                data["params"]["compact_token_threshold"] = 18000
+                await Models.update_model_by_id(model.id, ModelForm.model_validate(data))
+
+    asyncio.run(configure())
     PY
   '';
 
