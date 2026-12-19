@@ -392,6 +392,9 @@ in
     settings = {
       general = {
         renice = 10;
+        # Skip the Intel iGPU power heuristic on this discrete GPU system.
+        igpu_power_threshold = 10000;
+        ioprio = "off";
       };
       custom = {
         start = "${pkgs.libnotify}/bin/notify-send 'GameMode started'";

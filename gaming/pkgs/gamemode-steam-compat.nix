@@ -3,6 +3,12 @@
 pkgs.gamemode.overrideAttrs (old: {
   pname = "${old.pname}-steam-compat";
 
+  # FIXME Remove once GameMode preserves "off" through priority validation.
+  postPatch = (old.postPatch or "") + ''
+    substituteInPlace daemon/gamemode-config.c \
+      --replace-fail 'value = IOPRIO_DONT_SET;' 'return IOPRIO_DONT_SET;'
+  '';
+
   postFixup = (old.postFixup or "") + ''
     cat > gamemoderun-steam-compat.c <<'EOF'
     #define _POSIX_C_SOURCE 200809L
@@ -87,47 +93,27 @@ pkgs.gamemode.overrideAttrs (old: {
     	return 0;
     }
 
-    static int request_start(const struct gamemode_api *api, pid_t pid)
+    static pid_t request_start(const struct gamemode_api *api, pid_t pid)
     {
     	int rc = -1;
 
-    	if (api->request_start_for != NULL) {
+    	if (api->request_start_for != NULL && api->request_end_for != NULL) {
     		rc = api->request_start_for(pid);
     		if (rc == 0) {
-    			return 0;
+    			return pid;
     		}
     		warn_gamemode(api, "request_start_for", rc);
     	}
 
-    	if (api->request_start != NULL) {
+    	if (api->request_start != NULL && api->request_end != NULL) {
     		rc = api->request_start();
     		if (rc == 0) {
-    			return 0;
+    			return getpid();
     		}
     		warn_gamemode(api, "request_start", rc);
     	}
 
-    	return rc;
-    }
-
-    static void request_end(const struct gamemode_api *api, pid_t pid)
-    {
-    	int rc = -1;
-
-    	if (api->request_end_for != NULL) {
-    		rc = api->request_end_for(pid);
-    		if (rc == 0) {
-    			return;
-    		}
-    		warn_gamemode(api, "request_end_for", rc);
-    	}
-
-    	if (api->request_end != NULL) {
-    		rc = api->request_end();
-    		if (rc != 0) {
-    			warn_gamemode(api, "request_end", rc);
-    		}
-    	}
+    	return -1;
     }
 
     static void exec_target(int argc, char **argv)
@@ -167,6 +153,7 @@ pkgs.gamemode.overrideAttrs (old: {
     	struct gamemode_api api;
     	int status = 0;
     	pid_t child;
+    	pid_t registered = -1;
 
     	if (argc < 2) {
     		fprintf(stderr, "usage: gamemoderun PROGRAM [ARGS...]\n");
@@ -190,23 +177,33 @@ pkgs.gamemode.overrideAttrs (old: {
     	}
 
     	if (api.handle != NULL) {
-    		(void)request_start(&api, child);
+    		registered = request_start(&api, child);
+    	}
+
+    	/* Keep the child's PID available for GameMode's pidfd lookup until unregister completes. */
+    	siginfo_t info;
+    	while (waitid(P_PID, child, &info, WEXITED | WNOWAIT) < 0) {
+    		if (errno != EINTR) {
+    			perror("waitid");
+    			return 1;
+    		}
+    	}
+
+    	if (registered > 0) {
+    		int rc = registered == child ? api.request_end_for(child) : api.request_end();
+    		if (rc != 0) {
+    			warn_gamemode(&api, registered == child ? "request_end_for" : "request_end", rc);
+    		}
+    	}
+    	if (api.handle != NULL) {
+    		dlclose(api.handle);
     	}
 
     	while (waitpid(child, &status, 0) < 0) {
     		if (errno != EINTR) {
     			perror("waitpid");
-    			if (api.handle != NULL) {
-    				request_end(&api, child);
-    				dlclose(api.handle);
-    			}
     			return 1;
     		}
-    	}
-
-    	if (api.handle != NULL) {
-    		request_end(&api, child);
-    		dlclose(api.handle);
     	}
 
     	if (WIFEXITED(status)) {
