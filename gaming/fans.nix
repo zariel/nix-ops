@@ -13,7 +13,7 @@ in
   systemd.services = lib.mapAttrs (
     name: description:
     let
-      controller = "${pkgs.python3}/bin/python3 ${./fans.py} ${name}";
+      controller = "${pkgs.python3}/bin/python3 -I ${./fans.py} ${name}";
     in
     {
       inherit description;
@@ -22,6 +22,7 @@ in
       serviceConfig = {
         Type = "notify";
         RuntimeDirectory = name;
+        RuntimeDirectoryMode = "0700";
         WorkingDirectory = "/run/${name}";
         ExecStart = controller;
         # Also runs on failed startup, watchdog timeout and SIGKILL.
@@ -31,11 +32,39 @@ in
         TimeoutStopSec = 5;
         Restart = "on-failure";
         RestartSec = 10;
+
+        # PWM attributes are root-owned. Owner access needs no capabilities.
+        CapabilityBoundingSet = "";
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;
+        ProtectKernelTunables = true;
+        # The hwmon index changes across boots. Both control and restore need writes.
+        ReadWritePaths = [ "/sys/devices/platform/nct6775.656/hwmon" ];
+        # Hide privileged host sockets while retaining watchdog notifications.
+        TemporaryFileSystem = "/run:ro";
+        BindPaths = [ "/run/${name}" ];
+        BindReadOnlyPaths = [ "/run/systemd/notify" ];
+        PrivateDevices = true;
+        PrivateIPC = true;
+        PrivateNetwork = true;
         PrivateTmp = true;
+        ProtectClock = true;
+        ProtectControlGroups = true;
+        ProtectHostname = true;
+        ProtectKernelLogs = true;
+        ProtectKernelModules = true;
+        ProtectProc = "invisible";
+        ProcSubset = "pid";
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
         RestrictAddressFamilies = [ "AF_UNIX" ];
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = "@system-service";
+        UMask = "0077";
       };
     }
   ) controllers;
