@@ -6,6 +6,8 @@ let
     rear-fans = "Control the Meshify 3 rear exhaust from GPU and CPU temperatures";
     cpu-fans = "Control the CPU cooler from package temperature";
   };
+  names = builtins.attrNames controllers;
+  targets = lib.concatMapStringsSep "|" (lib.removeSuffix "-fans") names;
 in
 {
   systemd.services = lib.mapAttrs (
@@ -38,29 +40,46 @@ in
     }
   ) controllers;
 
-  environment.systemPackages = map (
-    name:
-    pkgs.writeShellApplication {
-      inherit name;
+  environment.systemPackages = [
+    (pkgs.writeShellApplication {
+      name = "fanctl";
       runtimeInputs = [
         pkgs.coreutils
         pkgs.systemd
       ];
       text = ''
-        case "''${1-status}" in
-          status) systemctl --no-pager --lines=0 status ${name}.service ;;
+        usage() {
+          echo "usage: fanctl [status] | fanctl {${targets}} [status|auto|full|firmware]"
+        }
+
+        if (( $# == 0 )) || [[ $# == 1 && $1 == status ]]; then
+          exec systemctl --no-pager --lines=0 status ${lib.concatMapStringsSep " " (name: "${name}.service") names}
+        fi
+        if (( $# == 1 )) && [[ $1 == -h || $1 == --help ]]; then
+          usage
+          exit 0
+        fi
+
+        (( $# <= 2 )) || { usage >&2; exit 2; }
+        case "$1" in
+          ${targets}) name="$1-fans" ;;
+          *) usage >&2; exit 2 ;;
+        esac
+
+        case "''${2-status}" in
+          status) systemctl --no-pager --lines=0 status "$name.service" ;;
           auto|full)
-            systemctl start ${name}.service
-            if [[ $1 == full ]]; then
-              touch /run/${name}/full
+            systemctl start "$name.service"
+            if [[ $2 == full ]]; then
+              touch "/run/$name/full"
             else
-              rm -f /run/${name}/full
+              rm -f "/run/$name/full"
             fi
             ;;
-          firmware) systemctl stop ${name}.service ;;
-          *) echo "usage: ${name} [status|auto|full|firmware]" >&2; exit 2 ;;
+          firmware) systemctl stop "$name.service" ;;
+          *) usage >&2; exit 2 ;;
         esac
       '';
-    }
-  ) (builtins.attrNames controllers);
+    })
+  ];
 }
