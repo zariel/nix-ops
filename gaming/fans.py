@@ -7,7 +7,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-CPU_FULL_TEMP = 85
+CPU_FULL_TEMP = 90
 HYSTERESIS = 3
 
 
@@ -28,29 +28,28 @@ def temperature(sensor):
     return value
 
 
-def front_demand(hotspot, cpu_average):
-    # 35% at idle. The same straight ramp reaches 100% at 85°C on either sensor.
-    return min(100, max(35, round(35 + (max(hotspot, cpu_average) - 40) * 65 / 45)))
-
-
-def cpu_curve(temp):
-    # Keep the paired P12 Pros quiet under typical gaming loads.
+def front_curve(temp):
+    if temp <= 50:
+        return max(35, round(35 + (temp - 40) * 2.5))
     if temp <= 60:
-        return max(35, round(35 + (temp - 45) * 10 / 15))
-    if temp <= 75:
-        return round(45 + (temp - 60) * 35 / 15)
-    return min(100, round(80 + (temp - 75) * 20 / (CPU_FULL_TEMP - 75)))
+        return round(60 + (temp - 50) * 2)
+    if temp <= 70:
+        return round(80 + (temp - 60) * 1.5)
+    return min(100, round(95 + (temp - 70)))
 
 
 def rear_curve(temp):
-    # Full exhaust made little difference at 340 W. Reserve it for high temperatures.
-    if temp <= 60:
-        return max(25, round(25 + (temp - 40) * 0.5))
-    if temp <= 75:
-        return round(35 + (temp - 60) * 10 / 15)
-    if temp <= 85:
-        return round(45 + (temp - 75) * 1.5)
-    return min(100, round(60 + (temp - 85) * 4))
+    # The exhaust P12 Pro spins much faster than the intakes at equal duty.
+    if temp <= 80:
+        return max(25, round(25 + (temp - 40)))
+    return min(100, round(65 + (temp - 80) * 3.5))
+
+
+def cpu_curve(temp):
+    # Let case airflow absorb short bursts before ramping the P12 Pros.
+    if temp <= 80:
+        return max(35, round(35 + (temp - 60) * 0.5))
+    return min(100, round(45 + (temp - 80) * 55 / (CPU_FULL_TEMP - 80)))
 
 
 def with_hysteresis(curve, temp, previous):
@@ -75,6 +74,7 @@ def control(board, channel):
     if (cpu / "temp1_label").read_text().strip() != "Package id 0":
         raise RuntimeError("Unexpected CPU sensor layout")
     if channel != 2:
+        curve = front_curve if channel == 1 else rear_curve
         gpu = hwmon("amdgpu")
         if (gpu / "temp2_label").read_text().strip() != "junction":
             raise RuntimeError("Unexpected GPU sensor layout")
@@ -89,24 +89,20 @@ def control(board, channel):
 
     notify = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     notify.connect(os.environ["NOTIFY_SOCKET"].replace("@", "\0", 1))
-    # React faster at the cooler while smoothing CPU spikes at both case fans.
-    interval, samples = (1, 3) if channel == 2 else (2, 5)
-    history = deque(maxlen=samples)
+    history = deque(maxlen=8)
     duty = None
     while True:
         package = temperature(cpu / "temp1_input")
-        history.append(package)
-        average = sum(history) / len(history)
+        source = f"CPU package {package:.0f}°C"
         if channel == 2:
+            history.append(package)
+            average = sum(history) / len(history)
             target = cpu_demand(package, average, duty)
-            source = f"CPU package {package:.0f}°C"
+            source += f", CPU average {average:.0f}°C"
         else:
             hot = temperature(gpu / "temp2_input")
-            if channel == 1:
-                target = front_demand(hot, average)
-            else:
-                target = with_hysteresis(rear_curve, max(hot, average), duty)
-            source = f"GPU hotspot {hot:.0f}°C"
+            target = with_hysteresis(curve, max(hot, package), duty)
+            source += f", GPU hotspot {hot:.0f}°C"
         rpm = int((board / f"fan{channel}_input").read_text())
         full = Path("full").exists()
         if full or rpm == 0:
@@ -118,7 +114,7 @@ def control(board, channel):
             enable.write_text("1")
         elif target < duty:
             # Slow the descent while responding immediately to rising temperatures.
-            target = max(target, duty - 5)
+            target = max(target, duty - (5 if channel == 2 else 2))
 
         value = round(255 * target / 100)
         # The Nuvoton driver reports manual control at 255 as mode zero.
@@ -130,11 +126,11 @@ def control(board, channel):
             raise RuntimeError(f"PWM{channel} did not accept requested speed")
 
         mode = "full" if full else "auto"
-        status = f"{mode}, {source}, CPU average {average:.0f}°C, PWM{channel} {target}%, {rpm} RPM"
+        status = f"{mode}, {source}, PWM{channel} {target}%, {rpm} RPM"
         ready = "READY=1\n" if duty is None else ""
         notify.send(f"{ready}WATCHDOG=1\nSTATUS={status}".encode())
         duty = target
-        time.sleep(interval)
+        time.sleep(1)
 
 
 if __name__ == "__main__":
