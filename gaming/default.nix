@@ -362,6 +362,24 @@ in
   # Allow unfree packages
   nixpkgs.config.allowUnfree = true;
 
+  # FIXME: Remove this local override after testing Ghostty's shared OpenGL draw target.
+  nixpkgs.overlays = [
+    (_final: prev: {
+      ghostty =
+        let
+          src = builtins.fetchGit {
+            url = "file:///home/chris/repos/ghostty";
+            rev = "06cccfeb813f56a53b12c4806ad773c218c81346";
+            allRefs = true;
+          };
+        in
+        prev.callPackage "${src}/nix/package.nix" {
+          optimize = "fast";
+          revision = src.shortRev;
+        };
+    })
+  ];
+
   programs.steam = {
     enable = true;
     remotePlay.openFirewall = true;

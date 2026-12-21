@@ -48,7 +48,7 @@
         };
 
         zls.config.zls = {
-          build_on_save = true;
+          enable_build_on_save = true;
         };
       };
 
