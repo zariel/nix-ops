@@ -40,6 +40,10 @@ let
   podman = lib.getExe config.virtualisation.podman.package;
   creative = {
     model = "/models/creative-12b-iq8r.rad";
+    # Reserve a full context on the shared GPU. Automatic placement can
+    # advertise the full window while backing only part of the KV cache.
+    placement = "layer_offload";
+    host-pool-mib = 3072;
     max-num-seqs = 1;
     max-model-len = 24576;
     max-num-batched-tokens = 2048;
