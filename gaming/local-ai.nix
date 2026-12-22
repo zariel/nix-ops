@@ -20,6 +20,7 @@ let
   ];
   radiancePort = 8000;
   radianceModels = "/var/lib/radiance/models";
+  kokoroUrl = "http://kokoro:8880/webui";
   webuiData = "/var/lib/open-webui";
   searxngPort = 8080;
   searxngSocket = "/run/searx/http.sock";
@@ -207,6 +208,8 @@ in
 
     async def configure():
         await Config.upsert({
+            "audio.tts.openai.api_base_url": "${kokoroUrl}",
+            "audio.tts.split_on": "paragraphs",
             "web.search.enable": True,
             "web.search.engine": "searxng",
             "web.search.searxng_query_url": os.environ["SEARXNG_QUERY_URL"],
@@ -265,6 +268,18 @@ in
         serviceName = "kokoro";
         image = "ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0@sha256:f54c5960c2b9387f6349080a9944f8bc7e8cdb98a4ef9238cb0b0f9ff9795f44";
         networks = [ network ];
+        volumes = [ "${./audiobook.py}:/app/audiobook.py:ro" ];
+        cmd = [
+          "python"
+          "-m"
+          "uvicorn"
+          "audiobook:app"
+          "--host"
+          "0.0.0.0"
+          "--port"
+          "8880"
+          "--no-access-log"
+        ];
       };
 
       searxng = {
@@ -287,12 +302,21 @@ in
         ];
         networks = [ network ];
         ports = [ "127.0.0.1:3000:8080" ];
-        volumes = [ "${webuiData}:/app/backend/data" ];
+        volumes = [
+          "${webuiData}:/app/backend/data"
+          "${./director-playback.py}:/app/director-playback.py:ro"
+        ];
+        cmd = [
+          "bash"
+          "-ec"
+          "python /app/director-playback.py && exec bash start.sh"
+        ];
         environmentFiles = [ config.sops.templates."searxng-webui.env".path ];
         environment = {
           AUDIO_TTS_ENGINE = "openai";
           AUDIO_TTS_MODEL = "kokoro";
-          AUDIO_TTS_OPENAI_API_BASE_URL = "http://kokoro:8880/v1";
+          AUDIO_TTS_OPENAI_API_BASE_URL = kokoroUrl;
+          AUDIO_TTS_SPLIT_ON = "paragraphs";
           AUDIO_TTS_VOICE = "bf_emma";
           ENABLE_OLLAMA_API = "false";
           ENABLE_SIGNUP = "false";
