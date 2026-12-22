@@ -82,7 +82,9 @@ in
         }
 
         if (( $# == 0 )) || [[ $# == 1 && $1 == status ]]; then
-          exec systemctl --no-pager --lines=0 status ${lib.concatMapStringsSep " " (name: "${name}.service") names}
+          exec systemctl --no-pager --lines=0 status ${
+            lib.concatMapStringsSep " " (name: "${name}.service") names
+          }
         fi
         if (( $# == 1 )) && [[ $1 == -h || $1 == --help ]]; then
           usage
