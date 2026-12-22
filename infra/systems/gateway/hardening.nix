@@ -221,6 +221,8 @@ in
         ];
         RestrictAddressFamilies = ip ++ [ "AF_NETLINK" ];
         SocketBindDeny = "any";
+        # nsupdate explicitly binds an ephemeral IPv4 UDP source socket.
+        SocketBindAllow = "ipv4:udp";
         MemoryHigh = "64M";
         MemoryMax = "128M";
       };

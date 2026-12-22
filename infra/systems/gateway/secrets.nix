@@ -18,9 +18,17 @@
     mode = "0400";
     restartUnits = [ "ddclient.service" ];
   };
+  sops.secrets.vpn-ddns = {
+    sopsFile = ../../../secrets/vpn-ddns.yaml;
+    key = "tsig_key";
+    restartUnits = [ "ddclient.service" ];
+  };
   # systemd copies the token in before the sandbox hides /run/secrets.
   systemd.services.ddclient = {
-    serviceConfig.LoadCredential = "cloudflare-api-token:${config.sops.secrets.gateway-cloudflare.path}";
+    serviceConfig.LoadCredential = [
+      "cloudflare-api-token:${config.sops.secrets.gateway-cloudflare.path}"
+      "vpn-ddns.key:${config.sops.secrets.vpn-ddns.path}"
+    ];
     wants = [ "sops-install-secrets.service" ];
     after = [ "sops-install-secrets.service" ];
   };

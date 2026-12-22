@@ -42,9 +42,12 @@ WAN state is not a condition, because the backup has no WAN either.
 - nftables owns filtering, NAT, MSS adjustment and the TFTP conntrack helper.
   Its dedicated `inet gateway` table is replaced atomically; other tables and
   conntrack state are not flushed.
-- ddclient keeps the DNS-only Cloudflare record `ipv4.cbannister.casa`, which
-  WireGuard clients use, at wan0's address, checking every five minutes as
-  VyOS does. Its API token, copied from VyOS, is `secrets/gateway-cloudflare.yaml`.
+- WireGuard clients use `vpn.cbannister.casa:51820`. Public DNS aliases it to
+  `ipv4.cbannister.casa` in Cloudflare. Internally, dns1 hosts the dynamic VPN
+  zone and replicates it to dns2 and dns3. Every five minutes ddclient checks
+  wan0 for IPv4 changes and updates Cloudflare and dns1 separately. The API
+  token is in `secrets/gateway-cloudflare.yaml` and the scoped TSIG key in
+  `secrets/vpn-ddns.yaml`.
 - Kea supplies DHCPv4 with persistent memfile leases. Atftpd supplies TFTP.
   Kea D2 updates lease records in the gateway's BIND primary. The three DNS VMs
   serve persistent secondary copies through the DNS VIP.

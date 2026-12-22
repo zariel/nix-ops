@@ -157,6 +157,7 @@ in
         sopsFile = lib.mkForce ./fixtures/dhcp-dns-secret.yaml;
         key = lib.mkForce "tsig_secret";
       };
+      sops.secrets.vpn-ddns.sopsFile = lib.mkForce ./fixtures/vpn-ddns.yaml;
       services.ddclient.server = "198.18.0.1/client/v4";
       security.pki.certificateFiles = [ "${cloudflareTls}/cert.pem" ];
       # The test runs the update once the WAN lease is in place.

@@ -426,6 +426,12 @@ in
     ];
     local.to.transit = [
       (tcpUdp {
+        saddr = "10.254.0.0";
+        daddr = builtins.head dhcpDns.replicas;
+        dport = 53;
+        comment = "VPN DDNS to dns1";
+      })
+      (tcpUdp {
         daddr = dhcpDns.replicas;
         dport = 53;
         saddr = dhcpDns.primary;

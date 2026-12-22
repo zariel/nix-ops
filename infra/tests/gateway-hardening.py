@@ -48,7 +48,10 @@ lan.wait_until_succeeds("grep 'gateway-wan-drop: .*DPT=22' /run/log-collector/me
 wan_address = gateway.succeed("ip -4 -o addr show dev wan0 | awk '{print $4}' | cut -d/ -f1").strip()
 token = gateway.succeed("cat /run/secrets/gateway-cloudflare").strip()
 isp.wait_for_open_port(443, "198.18.0.1")
+gateway.wait_until_succeeds("ip route get 10.254.53.0 | grep 10.254.0.1")
+lan.wait_until_succeeds("dig @10.254.53.0 +short vpn.cbannister.casa SOA | grep ns.example")
 gateway.succeed("systemctl start ddclient.service")
+assert lan.succeed("dig @10.254.53.0 +short vpn.cbannister.casa A").strip() == wan_address
 requests = [json.loads(line) for line in isp.succeed("cat /run/fake-cloudflare/requests").splitlines()]
 updates = [request for request in requests if request["method"] == "PATCH"]
 assert updates == [{

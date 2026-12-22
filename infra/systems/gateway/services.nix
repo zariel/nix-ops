@@ -322,6 +322,11 @@ in
     protocol = "cloudflare";
     zone = "cbannister.casa";
     domains = [ "ipv4.cbannister.casa" ];
+    # Host-scoped options keep the internal update independent of Cloudflare.
+    extraConfig = ''
+      protocol=nsupdate, server=10.254.53.0, zone=vpn.cbannister.casa, ttl=300, \
+      login=${pkgs.dnsutils}/bin/nsupdate, password=/run/credentials/ddclient.service/vpn-ddns.key vpn.cbannister.casa
+    '';
     username = "token";
     # Read by the privileged pre-start step, which fills in the runtime config.
     passwordFile = "$CREDENTIALS_DIRECTORY/cloudflare-api-token";
