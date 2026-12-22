@@ -296,16 +296,16 @@ pkgs.testers.runNixOSTest {
         assert dns.succeed("systemctl show dns-healthcheck.service -p MainPID --value").strip() == monitor_pid
         check_vip("192.0.2.53")
 
-    with subtest("The hardened health check runs without root and metrics remain accessible"):
+    with subtest("The hardened health check runs without root and DNS metrics are node-local"):
         dns.succeed(
             "test \"$(ps -o uid= -p $(systemctl show dns-healthcheck.service -p MainPID --value) | tr -d ' ')\" -gt 0"
         )
         dns.wait_for_unit("vector.service")
-        client.wait_until_succeeds("${pkgs.curl}/bin/curl --interface 10.254.53.1 --fail --silent http://10.254.53.0:5383/metrics >/dev/null")
-        for port in [4000, 9598]:
+        for port in [4000, 5383, 9100, 8429, 9598]:
             dns.wait_until_succeeds("${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:" + str(port) + "/metrics >/dev/null")
 
-        client.fail("${pkgs.curl}/bin/curl --connect-timeout 2 --silent http://10.254.53.0:4000/metrics")
+        for port in [4000, 5383, 9100, 8429]:
+            client.fail(f"${pkgs.curl}/bin/curl --connect-timeout 2 --max-time 3 --silent http://10.254.53.0:{port}/metrics >/dev/null")
 
     with subtest("Node-local vmagent scrapes all DNS node exporters and writes without credentials"):
         dns.wait_for_unit("vmagent.service")
@@ -313,6 +313,10 @@ pkgs.testers.runNixOSTest {
             "${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:8429/api/v1/targets | "
             "${pkgs.jq}/bin/jq -e '[.data.activeTargets[] | select(.health == \"up\") | .labels.job] | sort == [\"blocky\", \"dnsdist\", \"knot-resolver\", \"node-exporter\"]'",
             timeout=60,
+        )
+        dns.succeed(
+            "${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:8429/api/v1/targets | "
+            "${pkgs.jq}/bin/jq -e '.data.activeTargets[] | select(.labels.job == \"dnsdist\") | .labels.host == \"dns\" and .labels.instance == \"10.254.53.0:5383\"'"
         )
         client.wait_until_succeeds("journalctl -u test-remote-write.service | grep -F 'POST /api/v1/write HTTP/1.1\" 204'", timeout=60)
 

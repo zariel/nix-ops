@@ -16,11 +16,11 @@ addACL('192.168.0.0/16')
 addACL('127.0.0.0/8')
 addACL('172.20.0.0/16')
 
--- enable prometheus
-webserver("0.0.0.0:5383")
+-- Expose Prometheus metrics to the node-local scraper.
+webserver("127.0.0.1:5383")
 setWebserverConfig({
     statsRequireAuthentication = false,
-    acl = "10.0.0.0/8, 172.20.0.0/16"
+    acl = "127.0.0.1/32"
 })
 setAPIWritable(false)
 

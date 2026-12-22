@@ -16,6 +16,8 @@ let
 in
 {
   config = lib.mkIf cfg.enable {
+    services.prometheus.exporters.node.listenAddress = "127.0.0.1";
+
     services.vmagent = {
       enable = true;
       # The source-restricted VMAuth VIP remains reachable during DNS outages.
@@ -31,9 +33,9 @@ in
           inherit host;
           instance = "${cfg.nodeIp}:4000";
         })
-        # Use the node address so the scrape matches dnsdist's metrics ACL.
-        (scrapeExporter "dnsdist" "${cfg.nodeIp}:5383" {
+        (scrapeExporter "dnsdist" "127.0.0.1:5383" {
           inherit host;
+          instance = "${cfg.nodeIp}:5383";
         })
         (scrapeExporter "node-exporter" "127.0.0.1:9100" {
           instance = "${lib.replaceStrings [ "dns-" ] [ "dns" ] host}.cbannister.casa:9100";

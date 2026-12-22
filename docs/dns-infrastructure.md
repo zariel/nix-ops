@@ -82,7 +82,7 @@ disagreement between the two time sources without requiring a third source.
 - Listens on every configured IPv4 VIP on UDP and TCP port 53, plus the local IPv6 VIP
 - Health check listener: `127.0.0.1:5380` (for node health monitoring)
 - Routes queries based on source IP and domain patterns
-- Exposes Prometheus metrics on port 5383. Both public pools leave response caching to Knot.
+- Exposes Prometheus metrics on `127.0.0.1:5383` for the node-local scraper. Both public pools leave response caching to Knot.
 - For Blocky, dnsdist replaces client-provided EDNS Client Subnet (ECS) data with the source IPv4 /32 or IPv6 /128. Blocky uses that address for its query logs and strips ECS before forwarding to Knot.
 
 **Backend Pools:**
@@ -353,12 +353,16 @@ cached list recovery. The test also covers BIRD state changes and restarts,
 independent BIND and Blocky recovery, forward and reverse lookups, AV
 split DNS, IPv4 and IPv6 filtered client attribution, blocked-answer TTLs, rebinding
 protection, split-horizon cluster records and stale answers with the authority offline.
+It also tests readiness and VIP withdrawal when the dnsdist user cannot reach
+Blocky, even while Blocky remains directly queryable. It checks that vmagent
+scrapes the local metrics endpoints, preserves dnsdist's labels and sends
+remote writes, and that clients cannot reach the local metrics ports.
 It uses no external DNS services.
 
 ## Monitoring
 
 ### Metrics
-- **Node-local vmagent** scrapes Blocky, dnsdist, node_exporter and Knot Resolver, then writes through the internal VMAuth VIP. Blocky is scraped on loopback with its existing instance label. Knot is scraped over `/run/knot-resolver/kres-api.sock`. A socket ACL failure can interrupt scraping while DNS continues to serve queries. Check all four jobs at `http://127.0.0.1:8429/targets` on each node.
+- **Node-local vmagent** scrapes Blocky, dnsdist, node_exporter and Knot Resolver, then writes through the internal VMAuth VIP. Blocky, dnsdist and node_exporter listen on loopback (ports 4000, 5383 and 9100) and retain their existing instance labels. Knot is scraped over `/run/knot-resolver/kres-api.sock`. A socket ACL failure can interrupt scraping while DNS continues to serve queries. Check all four jobs at `http://127.0.0.1:8429/targets` on each node.
 - **DNS VIP probes** query the VIP from Kubernetes. DNS node exporter samples that stop arriving trigger `DNSNodeMetricsMissing` after the absence persists.
 - **Vector**: Ships structured journal events to VictoriaLogs and exports internal metrics on `http://<node-ip>:9598/metrics`
 - **Health Check**: Logs to systemd journal (`journalctl -u dns-healthcheck`)
