@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 case "${1:-}" in
   chroma|director) source_file="$1.py" ;;
-  *) echo "Usage: bash install-webui.sh chroma|director" >&2; exit 2 ;;
+  persona-maker-12b) source_file=/dev/null ;;
+  *) echo "Usage: bash install-webui.sh chroma|director|persona-maker-12b" >&2; exit 2 ;;
 esac
 
 # Read the local function as the invoking user.
@@ -40,6 +41,24 @@ async def install():
     if not owner or owner.role != "admin":
         raise RuntimeError("Expected the original WebUI administrator")
 
+    if sys.argv[1] == "persona-maker-12b":
+        model_id = sys.argv[1]
+        current = await Models.get_model_by_id(model_id)
+        if current and (current.user_id != owner.id or current.base_model_id is not None):
+            raise RuntimeError(f"Conflicting preset {model_id}")
+
+        # WebUI injects native tools on browser requests. Persona Maker's ChatML
+        # template cannot render them, even when the user selects no tools.
+        model = ModelForm.model_validate(current.model_dump()) if current else ModelForm(
+            id=model_id, name=model_id, base_model_id=None, meta={}, params={}
+        )
+        model.meta.capabilities = {**(model.meta.capabilities or {}), "builtin_tools": False}
+        model.params.function_calling = "legacy"
+        if not current:
+            await Models.insert_new_model(model, owner.id)
+        elif model != ModelForm.model_validate(current.model_dump()):
+            await Models.update_model_by_id(model.id, model)
+        return
 
     params = {"function_calling": "legacy", "compact_token_threshold": 18000}
     if sys.argv[1] == "director":

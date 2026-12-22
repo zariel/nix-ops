@@ -39,16 +39,18 @@ let
     }
   '';
   podman = lib.getExe config.virtualisation.podman.package;
-  creative = {
-    model = "/models/creative-12b-iq8r.rad";
+  mistralNemo = {
     # Reserve a full context on the shared GPU. Automatic placement can
     # advertise the full window while backing only part of the KV cache.
     placement = "layer_offload";
     host-pool-mib = 3072;
     max-num-seqs = 1;
-    max-model-len = 24576;
     max-num-batched-tokens = 2048;
     kv-cache-dtype = "i8";
+  };
+  creative = mistralNemo // {
+    model = "/models/creative-12b-iq8r.rad";
+    max-model-len = 24576;
   };
   radianceConfig = (pkgs.formats.yaml { }).generate "radiance.yaml" {
     server = {
@@ -80,6 +82,11 @@ let
         # Leave room for the next turn when switching back to the normal profile.
         max-tokens-cap = 1536;
       };
+      persona-maker-12b = mistralNemo // {
+        model = "/models/persona-maker-12b-iq8r.rad";
+        # The fine-tune supports 16K despite the base model's 128K metadata.
+        max-model-len = 16384;
+      };
       sdxl = {
         model = "/models/sdxl.rad";
         max-num-seqs = 2;
@@ -91,6 +98,7 @@ let
       "minicpm5-2b"
       "creative-12b"
       "creative-recovery"
+      "persona-maker-12b"
       "sdxl"
       "breeze-tts2"
     ];
