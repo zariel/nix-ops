@@ -364,6 +364,18 @@ It uses no external DNS services.
 ### Metrics
 - **Node-local vmagent** scrapes Blocky, dnsdist, node_exporter and Knot Resolver, then writes through the internal VMAuth VIP. Blocky, dnsdist and node_exporter listen on loopback (ports 4000, 5383 and 9100) and retain their existing instance labels. Knot is scraped over `/run/knot-resolver/kres-api.sock`. A socket ACL failure can interrupt scraping while DNS continues to serve queries. Check all four jobs at `http://127.0.0.1:8429/targets` on each node.
 - **DNS VIP probes** query the VIP from Kubernetes. DNS node exporter samples that stop arriving trigger `DNSNodeMetricsMissing` after the absence persists.
+- **Per-node DNS diagnostics** run every minute using `dns-monitoring.timer`.
+  The node exporter textfile collector exposes `dns_filtered_probe_success`
+  for the blocked local name and the permitted public name `example.com.`.
+  Both probes originate from `127.0.0.2` and use the trusted-client filtering
+  rules in dnsdist. Public lookup failures are diagnostic only.
+  `dns_bgp_established` and `dns_bgp_vip_exported` report the session and
+  each configured VIP. `dns_bind_zone_up` and `dns_bind_zone_serial` report
+  authoritative SOA queries for each local zone. For secondary zones,
+  `dns_bind_zone_expiry_timestamp_seconds` is the actual BIND expiry deadline,
+  or zero if unavailable. `dns_monitoring_last_run_timestamp_seconds` records
+  the last complete sample. Inspect the metrics via `curl -s localhost:9100/metrics`
+  and force a fresh collection with `systemctl start dns-monitoring.service`.
 - **Vector**: Ships structured journal events to VictoriaLogs and exports internal metrics on `http://<node-ip>:9598/metrics`
 - **Health Check**: Logs to systemd journal (`journalctl -u dns-healthcheck`)
 

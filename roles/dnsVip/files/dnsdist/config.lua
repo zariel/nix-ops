@@ -140,7 +140,8 @@ addAction('cbannister.casa', PoolAction('bind'))
 local blockySubnets = {
     "10.1.2.0/24",             -- trusted
     "fd74:f571:d3bd:20::/64",  -- trusted v6
-    "10.0.11.0/24"             -- wireguard
+    "10.0.11.0/24",            -- wireguard
+    "127.0.0.2/32"             -- node-local filtered DNS monitoring
 }
 -- Send the localhost health probe through the same availability and filtering
 -- rules as trusted clients. Always ask Blocky itself, even with a warm cache.

@@ -99,6 +99,8 @@ pkgs.testers.runNixOSTest {
         };
         services.vmagent.remoteWrite.url = "http://10.254.53.1:8480/api/v1/write";
         services.prometheus.exporters.node.enable = true;
+        services.dnsVip.monitoring.allowedProbeName = "valid.resolver-test.example.net.";
+        services.bind.zones."dhcp.cbannister.casa".masters = lib.mkForce [ "10.254.53.1" ];
         services.knot-resolver.settings = {
           dnssec.trust-anchors-files = [
             {
@@ -182,6 +184,16 @@ pkgs.testers.runNixOSTest {
             "10.254.53.1"
           ];
           zones = {
+            "dhcp.cbannister.casa" = {
+              master = true;
+              slaves = [ "10.254.53.0" ];
+              file = pkgs.writeText "dns-vip-test-dhcp-zone" ''
+                $TTL 60
+                @ IN SOA ns hostmaster 42 60 60 3600 60
+                @ IN NS ns
+                ns IN A 10.254.53.1
+              '';
+            };
             "cbannister.xyz" = {
               master = true;
               file = pkgs.writeText "dns-vip-media-zone" ''
@@ -245,6 +257,10 @@ pkgs.testers.runNixOSTest {
         client.wait_until_succeeds(f"ip -4 route show {address}/32 | grep -F 'via 10.254.53.0'")
         for tcp in [False, True]:
             client.wait_until_succeeds(f"test \"$({query(address, tcp)})\" = 10.254.254.1")
+
+    def collect_monitoring():
+        dns.succeed("systemctl start dns-monitoring.service")
+        return dns.succeed("${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:9100/metrics").splitlines()
 
     with subtest("Local filtering works before a remote list is available"):
         client.wait_for_unit("test-remote-write.service")
@@ -342,6 +358,22 @@ pkgs.testers.runNixOSTest {
             "dig @10.254.53.0 valid.resolver-test.example.net A +tries=1 +time=1 | grep 'status: REFUSED'"
         )
 
+    with subtest("Node exporter exposes filtered probes, routes and local zone state"):
+        dns.succeed("systemctl is-active dns-monitoring.timer")
+        dns.wait_until_succeeds("dig @127.0.53.10 dhcp.cbannister.casa SOA +short | grep -w 42")
+        metrics = collect_monitoring()
+        assert 'dns_filtered_probe_success{probe="blocked"} 1' in metrics
+        assert 'dns_filtered_probe_success{probe="allowed"} 1' in metrics
+        assert 'dns_bgp_established 1' in metrics
+        assert 'dns_bgp_vip_exported{vip="192.0.2.53"} 1' in metrics
+        assert 'dns_bind_zone_up{role="primary",zone="cbannister.casa"} 1' in metrics
+        assert 'dns_bind_zone_serial{role="secondary",zone="dhcp.cbannister.casa"} 42' in metrics
+        expiry = next(line.split()[-1] for line in metrics if line.startswith('dns_bind_zone_expiry_timestamp_seconds{role="secondary",zone="dhcp.cbannister.casa"}'))
+        assert 0 < float(expiry) - int(dns.succeed("date +%s")) <= 3600
+        assert 'dns_bind_zone_up{role="secondary",zone="2.1.10.in-addr.arpa"} 0' in metrics
+        # Verify that the probes reach Blocky and are attributed to their reserved source.
+        dns.succeed("journalctl -u blocky.service -o cat | grep -F '\"question_name\":\"valid.resolver-test.example.net.\"' | grep -F '\"client_ip\":\"127.0.0.2\"'")
+
     with subtest("Blocky sees every filtered query with the actual client address"):
         dns.succeed("ip -6 addr add fd74:f571:d3bd:20::50/128 dev lo nodad")
         for source, vip in [("10.1.2.50", "192.0.2.53"), ("fd74:f571:d3bd:20::50", "fd74:f571:d3bd:53::53")]:
@@ -384,6 +416,10 @@ pkgs.testers.runNixOSTest {
         for transport in ["+notcp +ignore", "+tcp"]:
             dns.succeed(f"dig -b 10.1.2.50 @192.0.2.53 valid.resolver-test.example.net A +tries=1 +time=8 {transport} | grep 'status: SERVFAIL'")
         dns.succeed("dns-vip-ready")
+        metrics = collect_monitoring()
+        assert 'dns_filtered_probe_success{probe="allowed"} 0' in metrics
+        assert 'dns_filtered_probe_success{probe="blocked"} 1' in metrics
+        assert 'dns_bgp_vip_exported{vip="192.0.2.53"} 1' in metrics
         dns.succeed("nft delete table inet dns_test")
 
     with subtest("Loss of the resolver withdraws the VIP and the cache survives restart"):
@@ -421,6 +457,9 @@ pkgs.testers.runNixOSTest {
         dns.succeed(f"{booted_system}/specialisation/overlap/bin/switch-to-configuration test")
         check_vip("192.0.2.53")
         check_vip("198.51.100.53")
+        metrics = collect_monitoring()
+        assert 'dns_bgp_vip_exported{vip="192.0.2.53"} 1' in metrics
+        assert 'dns_bgp_vip_exported{vip="198.51.100.53"} 1' in metrics
 
     for backend in ["bind", "blocky"]:
         with subtest(f"Stopping {backend} withdraws both VIPs and recovery needs no frontend restart"):
@@ -443,6 +482,9 @@ pkgs.testers.runNixOSTest {
         dns.fail("ip -4 -o address show dev dnsvip | grep -F 'inet 192.0.2.53/32 '")
         client.wait_until_succeeds('test -z "$(ip -4 route show 192.0.2.53/32)"')
         dns.fail("ss -H -lntu | grep -F '192.0.2.53:53 '")
+        metrics = collect_monitoring()
+        assert 'dns_bgp_vip_exported{vip="198.51.100.53"} 1' in metrics
+        assert not any(line.startswith('dns_bgp_vip_exported{vip="192.0.2.53"}') for line in metrics)
 
     with subtest("Reapplying the replacement configuration is idempotent"):
         dns.succeed(f"{booted_system}/specialisation/replacement/bin/switch-to-configuration test")

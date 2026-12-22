@@ -28,6 +28,8 @@ in
     restartUnits = [ "bind.service" ];
   };
 
+  services.dnsVip.monitoring.extraZones.${zone} = if isPrimary then "primary" else "secondary";
+
   # The TSIG include and journal exist only at runtime. The DNS role runs
   # named-checkconf before every start, after installing the seed and key.
   services.bind.checkConfig = !isPrimary;
