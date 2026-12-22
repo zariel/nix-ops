@@ -177,7 +177,7 @@ in
             PersistentKeepalive = 15;
           }
           {
-            PublicKey = "YDJXbNWbwqA7ipjuVaBrR83Yp6DXocojiFigEIUJnVk=";
+            PublicKey = "2KZXlj9e++YZEnD8HNp66lWB0oJ4I9kBxNv69llEu3Q=";
             AllowedIPs = [ "10.0.11.5/32" ];
             PersistentKeepalive = 15;
           }
