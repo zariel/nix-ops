@@ -1,0 +1,16 @@
+--- a/lists/parsers/hosts.go
++++ b/lists/parsers/hosts.go
+@@ -58,0 +59,6 @@
++	// 1Hosts Lite includes an escaped duplicate of this exact domain.
++	// Repair only this entry; all other list entries retain normal validation.
++	if bytes.Equal(data, []byte(`smaato_sdk_remote_config\.json.sdk-files.smaato.net`)) {
++		data = []byte("smaato_sdk_remote_config.json.sdk-files.smaato.net")
++	}
++
+--- a/lists/parsers/hosts_test.go
++++ b/lists/parsers/hosts_test.go
+@@ -104,0 +105,2 @@
++				// 1Hosts Lite contains both spellings of this exact domain.
++				{`smaato_sdk_remote_config\.json.sdk-files.smaato.net`, []string{"smaato_sdk_remote_config.json.sdk-files.smaato.net"}},
+@@ -144,0 +147 @@
++				`unrelated\.example.com`,

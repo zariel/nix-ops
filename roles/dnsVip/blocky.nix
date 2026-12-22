@@ -28,7 +28,10 @@ in
           "0.38.0"
         ];
         pkgs.blocky.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [ ./files/blocky/plain-dns-timeout.patch ];
+          patches = (old.patches or [ ]) ++ [
+            ./files/blocky/plain-dns-timeout.patch
+            ./files/blocky/1hosts-lite-escaped-domain.patch
+          ];
         });
       settings = {
         ports = {
