@@ -261,6 +261,24 @@ pkgs.testers.runNixOSTest {
         dns.wait_until_succeeds(cached_ad, timeout=20)
         client.succeed("touch /run/list-ready")
         check_vip("192.0.2.53")
+        dns.succeed("dns-vip-ready --wait 30s")
+
+    with subtest("A healthy Blocky is insufficient when dnsdist cannot reach it"):
+        probe = "dig @127.0.0.1 -p 5380 blocky-healthcheck.invalid A +short +tries=1 +time=2"
+        direct = "dig @127.0.53.20 blocky-healthcheck.invalid A +short +tries=1 +time=2"
+        dns.succeed(f"test \"$({probe})\" = 0.0.0.0")
+        dns.succeed("nft add table inet dns_test")
+        dns.succeed("nft add chain inet dns_test output '{ type filter hook output priority filter; policy accept; }'")
+        dns.succeed("nft add rule inet dns_test output meta skuid dnsdist ip daddr 127.0.53.20 drop")
+        dns.succeed(f"test \"$({direct})\" = 0.0.0.0")
+        # The previous successful query cannot mask the failed frontend path.
+        dns.fail(f"test \"$({probe})\" = 0.0.0.0")
+        dns.fail("dns-vip-ready")
+        client.wait_until_succeeds("test -z \"$(ip -4 route show 192.0.2.53/32)\"")
+        dns.succeed("nft delete table inet dns_test")
+        dns.succeed("dns-vip-ready --wait 30s")
+        dns.succeed(f"test \"$({probe})\" = 0.0.0.0")
+        check_vip("192.0.2.53")
 
     with subtest("AV reaches the cluster DNS view through the resolver VIP"):
         dns.succeed("ip addr add 10.1.3.16/32 dev lo")
@@ -269,8 +287,11 @@ pkgs.testers.runNixOSTest {
     with subtest("The monitor reconciles BIRD state after a manual withdrawal and daemon restart"):
         dns.succeed("birdc disable dnsvip_direct")
         dns.wait_until_succeeds("birdc show protocols dnsvip_direct | grep -w up")
+        dns.succeed("dns-vip-ready --wait 30s")
+        monitor_pid = dns.succeed("systemctl show dns-healthcheck.service -p MainPID --value").strip()
         dns.succeed("systemctl restart bird.service")
-        dns.wait_for_unit("dns-healthcheck.service")
+        dns.succeed("dns-vip-ready --wait 30s")
+        assert dns.succeed("systemctl show dns-healthcheck.service -p MainPID --value").strip() == monitor_pid
         check_vip("192.0.2.53")
 
     with subtest("The hardened health check runs without root and metrics remain accessible"):

@@ -117,7 +117,7 @@ DNSdist performs "lazy" health checks on backends:
 - When disabled: BGP withdraws all VIP announcements.
 - Provides automatic failover between nodes
 - Each node uses a dedicated point-to-point link toward the Brocade ICX7250.
-- BIRD proposes a 15-second hold time and a 5-second keepalive interval. The negotiated hold timer covers a silent node failure when the health checker cannot withdraw routes. Check that the peer accepts the proposed timer before rollout.
+- BIRD proposes a 15-second hold time and a 5-second keepalive interval. The negotiated hold timer covers silent node failures when the health checker cannot withdraw routes.
 
 #### Brocade ICX7250 configuration
 
@@ -221,7 +221,7 @@ The health check should **NOT** withdraw VIP for:
 
 **Health Check Queries**:
 - `gateway.cbannister.casa` through dnsdist must return exactly `10.254.254.1`, validating dnsdist → Bind → local zone.
-- `blocky-healthcheck.invalid` directly through Blocky must return exactly `0.0.0.0`, validating the local filtering engine.
+- `blocky-healthcheck.invalid` through dnsdist's localhost health listener must return exactly `0.0.0.0`, validating the filtered client routing path, backend availability and local filtering engine. This query bypasses dnsdist's packet cache.
 - `localhost.` directly through Knot Resolver must return exactly `127.0.0.1`, validating its local DNS listener.
 - The Blocky test name is a deterministic local denylist entry and does not depend on a downloaded list or Internet resolution.
 
@@ -238,9 +238,9 @@ BIRD starts with `dnsvip_direct` disabled. On every pass the monitor reads the
 protocol state from BIRD and runs the three DNS checks. Two consecutive passes
 allow the monitor to enable a down protocol. Three consecutive failures cause
 it to disable an up protocol. Each action is verified on the next poll and
-retried if needed. An unreadable BIRD state is logged and no action is taken
-until the monitor can read it again. Restarting the monitor alone leaves a
-healthy advertisement in place.
+retried if needed. An unreadable BIRD state is logged. The monitor continues
+the DNS checks and waits until it can read the protocol state again before
+acting. Restarting the monitor alone leaves a healthy advertisement in place.
 
 The monitor sleeps five seconds after each set of probes. With quick replies,
 withdrawal takes about 10–15 seconds and recovery takes about 5–10 seconds,
@@ -287,7 +287,8 @@ The packaged service checks the complete generated configuration with
    - Domain rules match before source IP rules
    - Query for `gateway.cbannister.casa` from `127.0.0.1` matches domain rule first
    - Routes to the Bind pool, ensuring the local DNS path is tested
-   - Blocky is tested directly so its result cannot be masked by dnsdist fallback routing
+   - The health listener's Blocky probe follows the same pool availability rules as filtered clients and fails closed when Blocky is unavailable
+   - dnsdist retries a failed Blocky backend every five seconds
 
 ## File Structure
 
@@ -324,6 +325,12 @@ zone for its backend health check.
 ## Deployment
 
 From the repository root, deploy one DNS node with `nix develop --command deploy ./dns#dns1`.
+
+On that node, run `sudo dns-vip-ready --wait 120s` before deploying the next
+node. This command waits for the three local health probes to succeed, the BGP
+session to be established, and every configured IPv4 VIP to be exported by
+BIRD. It exits unsuccessfully if readiness is not reached within the timeout.
+Run `sudo dns-vip-ready` for a single readiness check.
 
 On the node, `dig @127.0.53.30 . DNSKEY +dnssec` should return `NOERROR` and the `ad` flag. `dig @127.0.53.30 dnssec-failed.org A +dnssec` should return `SERVFAIL`. Repeat against the VIP from filtered and unfiltered networks before rolling out to the other nodes.
 
@@ -378,7 +385,7 @@ curl -s http://localhost:5383/metrics
 
 # Test health check endpoint directly
 dig @127.0.0.1 -p 5380 gateway.cbannister.casa +short
-dig @127.0.53.20 blocky-healthcheck.invalid +short
+dig @127.0.0.1 -p 5380 blocky-healthcheck.invalid +short
 dig @127.0.53.30 localhost. A +short
 ```
 

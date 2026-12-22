@@ -11,6 +11,52 @@ let
   cfg = config.services.dnsHealthcheck;
   gatewayAddress = import ./gateway-address.nix;
   resolverAddress = import ./resolver-address.nix;
+  birdc = getExe' config.services.bird.package "birdc";
+
+  healthCheckProbe = pkgs.writeShellScript "dns-health-probe" ''
+    set -euo pipefail
+
+    DNS_TIMEOUT=${toString cfg.dnsTimeout}
+    HEALTH_CHECK_PORT=${toString cfg.healthCheckPort}
+
+    # Validate the expected local-zone answer through dnsdist and Bind.
+    bind_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
+      @127.0.0.1 -p "$HEALTH_CHECK_PORT" gateway.cbannister.casa A \
+      +short +tries=1 +time="$DNS_TIMEOUT" 2>/dev/null)
+    [ "$bind_answer" = "${gatewayAddress}" ]
+
+    # Exercise the uncached filtering path through dnsdist and Blocky.
+    blocky_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
+      @127.0.0.1 -p "$HEALTH_CHECK_PORT" blocky-healthcheck.invalid A \
+      +short +tries=1 +time="$DNS_TIMEOUT" 2>/dev/null)
+    [ "$blocky_answer" = "0.0.0.0" ]
+
+    # Knot Resolver answers localhost from built-in local data during WAN outages.
+    resolver_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
+      @${resolverAddress} localhost. A \
+      +short +tries=1 +time="$DNS_TIMEOUT" 2>/dev/null)
+    [ "$resolver_answer" = "127.0.0.1" ]
+  '';
+
+  # Confirm current local DNS readiness and the actual BGP exports after a
+  # deployment, including when dns-healthcheck was already running.
+  readinessCheck = pkgs.writeShellScriptBin "dns-vip-ready" ''
+    set -euo pipefail
+
+    if [ "$#" -eq 2 ] && [ "$1" = "--wait" ]; then
+      exec ${pkgs.coreutils}/bin/timeout "$2" ${pkgs.bash}/bin/bash -c 'until "$1"; do sleep 2; done' -- "$0"
+    elif [ "$#" -ne 0 ]; then
+      echo "Usage: dns-vip-ready [--wait DURATION]" >&2
+      exit 2
+    fi
+
+    ${healthCheckProbe}
+    ${birdc} show protocols dnsvip_bgp | grep -qw Established
+    routes=$(${birdc} show route export dnsvip_bgp)
+    ${concatMapStringsSep "\n" (address: ''
+      grep -Fq '${address}/32 ' <<< "$routes"
+    '') config.services.dnsVip.ipv4Addresses}
+  '';
 
   healthCheckScript = pkgs.writeShellScript "dns-health-check" ''
     set -euo pipefail
@@ -18,9 +64,7 @@ let
     CHECK_INTERVAL=${toString cfg.checkInterval}
     FAILURE_THRESHOLD=${toString cfg.failureThreshold}
     SUCCESS_THRESHOLD=${toString cfg.successThreshold}
-    DNS_TIMEOUT=${toString cfg.dnsTimeout}
-    HEALTH_CHECK_PORT=${toString cfg.healthCheckPort}
-    BIRDC=${getExe' config.services.bird.package "birdc"}
+    BIRDC=${birdc}
     BIRD_PROTOCOL=${escapeShellArg cfg.birdProtocolName}
 
     failure_count=0
@@ -28,31 +72,6 @@ let
 
     log() {
       echo "$(date '+%Y-%m-%d %H:%M:%S') - $*"
-    }
-
-    check_dns_health() {
-      local bind_answer
-      local blocky_answer
-      local resolver_answer
-
-      # Validate the expected local-zone answer through dnsdist and Bind.
-      bind_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
-        @127.0.0.1 -p "$HEALTH_CHECK_PORT" gateway.cbannister.casa A \
-        +short +tries=1 +time="$DNS_TIMEOUT" 2>/dev/null) || return 1
-      [ "$bind_answer" = "${gatewayAddress}" ] || return 1
-
-      # Validate Blocky's filtering engine directly with a deterministic local
-      # denylist entry.
-      blocky_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
-        @127.0.53.20 blocky-healthcheck.invalid A \
-        +short +tries=1 +time="$DNS_TIMEOUT" 2>/dev/null) || return 1
-      [ "$blocky_answer" = "0.0.0.0" ] || return 1
-
-      # Knot Resolver answers localhost from built-in local data during WAN outages.
-      resolver_answer=$(timeout "$DNS_TIMEOUT" ${pkgs.dnsutils}/bin/dig \
-        @${resolverAddress} localhost. A \
-        +short +tries=1 +time="$DNS_TIMEOUT" 2>/dev/null) || return 1
-      [ "$resolver_answer" = "127.0.0.1" ]
     }
 
     get_bird_state() {
@@ -85,7 +104,7 @@ let
         log "WARNING - Cannot read state of BIRD direct protocol $BIRD_PROTOCOL"
       fi
 
-      if check_dns_health; then
+      if ${healthCheckProbe}; then
         failure_count=0
 
         if [ "$bird_state" = up ]; then
@@ -167,6 +186,8 @@ in
   };
 
   config = mkIf cfg.enable {
+    environment.systemPackages = [ readinessCheck ];
+
     systemd.services.dns-healthcheck = {
       description = "DNS Service Health Monitor with BIRD VIP Advertisement Control";
 

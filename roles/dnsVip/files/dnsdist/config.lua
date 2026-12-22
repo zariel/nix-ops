@@ -70,7 +70,7 @@ newServer({
     healthCheckMode = "lazy",
     checkInterval = 5,
     maxCheckFailures = 3,
-    lazyHealthCheckFailedInterval = 30,
+    lazyHealthCheckFailedInterval = 5,
     rise = 2,
     checkType = 'A',
     -- This name is in Blocky's local denylist, so the check validates the
@@ -142,7 +142,14 @@ local blockySubnets = {
     "fd74:f571:d3bd:20::/64",  -- trusted v6
     "10.0.11.0/24"             -- wireguard
 }
-local blockyClientRule = NetmaskGroupRule(blockySubnets)
+-- Send the localhost health probe through the same availability and filtering
+-- rules as trusted clients. Always ask Blocky itself, even with a warm cache.
+local blockyHealthName = QNameRule("blocky-healthcheck.invalid.")
+local blockyClientRule = OrRule({
+    NetmaskGroupRule(blockySubnets),
+    AndRule({NetmaskGroupRule("127.0.0.1/32", false), blockyHealthName})
+})
+addAction(blockyHealthName, SetSkipCacheAction())
 
 addAction(
     AndRule({blockyClientRule, PoolAvailableRule("blocky")}),
