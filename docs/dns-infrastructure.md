@@ -67,6 +67,41 @@ removing the old address from the list. The fabric forwarding rule in
 its `10.0.0.0/8` destination range. Removing an address removes its interface
 assignment, DNS listener, and BGP announcement after deployment.
 
+#### Identify remaining legacy VIP clients
+
+While `network.legacyDnsVip` is still served, each DNS node counts incoming
+IPv4 UDP and TCP packets addressed to its legacy VIP on port 53. A temporary
+nftables input rule logs their packet headers, including the source IP,
+under the prefix `legacy-dns-vip:`. It logs up to 10 packets per minute per
+node with a burst of 20. DNS payloads and query names are excluded. Logging
+has no effect on DNS routing, filtering or response handling.
+
+Run these commands on each of dns1, dns2 and dns3 to find the remaining
+source addresses over the last seven days and inspect the packet counter:
+
+```bash
+sudo journalctl _TRANSPORT=kernel --since '7 days ago' -o cat --grep 'legacy-dns-vip:' \
+  | sed -n 's/.* SRC=\([^ ]*\) .*/\1/p' | sort | uniq -c | sort -nr
+sudo nft list chain inet legacy-dns-vip input
+```
+
+The log counts are sampled packet counts. A TCP connection may generate
+several entries. The counter includes all matching packets before the
+logging rate limit and resets when nftables reloads or the host reboots.
+Check all three nodes because anycast can send clients to different nodes.
+Look up source addresses in DHCP leases or NetBox and update the
+corresponding client configurations to use `network.dnsVip`.
+
+After migrating the clients, check that all three nodes see no more legacy
+traffic apart from deliberate tests. A week is a useful starting point for
+devices that connect intermittently. Check the counters as well as the logs
+and account for reboots and reloads during that window. Then remove the legacy VIP
+from the default `services.dnsVip.ipv4Addresses` list and remove obsolete
+address-specific firewall rules. The input logging table disappears when
+the corresponding address is removed from the configured VIP list. Deploy
+the nodes one at a time, verify the private VIP after each deployment and
+confirm the legacy route and listener are gone.
+
 ### 2. DNS Nodes
 - **dns1**: `10.254.53.0/31` (Brocade peer: `10.254.53.1`)
 - **dns2**: `10.254.53.2/31` (Brocade peer: `10.254.53.3`)
@@ -345,6 +380,8 @@ nix build ./dns#checks.x86_64-linux.dns-vip
 The test boots a DNS node and a BGP peer/client. It checks UDP and TCP queries,
 adding a second VIP, health-based withdrawal and recovery of both routes,
 listener restart, removal of the old VIP, and repeated configuration activation.
+It verifies legacy VIP source attribution over UDP and TCP, scope to the
+legacy address, and removal of the diagnostic table after migration.
 It also checks DNSSEC acceptance and rejection through both public lookup paths,
 blocked resolver egress to the LAN, VIP withdrawal when Knot Resolver stops,
 and cached answers after a resolver restart with the test authority offline.

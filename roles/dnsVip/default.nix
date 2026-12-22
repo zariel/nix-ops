@@ -81,6 +81,18 @@ in
   };
 
   config = mkIf cfg.enable {
+    # Temporary client attribution during the IPv4 VIP migration. Log only
+    # packet headers and leave all filtering and DNS routing decisions intact.
+    networking.nftables.tables.legacy-dns-vip = mkIf (elem network.legacyDnsVip cfg.ipv4Addresses) {
+      family = "inet";
+      content = ''
+        chain input {
+          type filter hook input priority filter; policy accept;
+          ip daddr ${network.legacyDnsVip} meta l4proto { tcp, udp } th dport 53 counter limit rate 10/minute burst 20 packets log prefix "legacy-dns-vip: " level info
+        }
+      '';
+    };
+
     # Trust the gateway in case the two clocks disagree, and prefer it
     # whenever it is selectable. Beefchunk is available for fallback.
     services.chrony.servers = [

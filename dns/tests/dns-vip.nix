@@ -1,6 +1,7 @@
 { pkgs }:
 
 let
+  legacyVip = (import ../../lib/network.nix).legacyDnsVip;
   writeReceiver = pkgs.writeText "dns-test-remote-write.py" ''
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from pathlib import Path
@@ -93,7 +94,7 @@ pkgs.testers.runNixOSTest {
 
         services.dnsVip = {
           enable = true;
-          ipv4Addresses = [ "192.0.2.53" ];
+          ipv4Addresses = [ "${legacyVip}" ];
           nodeIp = "10.254.53.0";
           bgpPeerIp = "10.254.53.1";
         };
@@ -145,7 +146,7 @@ pkgs.testers.runNixOSTest {
 
         specialisation = {
           overlap.configuration.services.dnsVip.ipv4Addresses = lib.mkForce [
-            "192.0.2.53"
+            "${legacyVip}"
             "198.51.100.53"
           ];
           replacement.configuration.services.dnsVip.ipv4Addresses = lib.mkForce [ "198.51.100.53" ];
@@ -258,6 +259,12 @@ pkgs.testers.runNixOSTest {
         for tcp in [False, True]:
             client.wait_until_succeeds(f"test \"$({query(address, tcp)})\" = 10.254.254.1")
 
+    def legacy_packets():
+        return int(dns.succeed(
+            "nft -j list chain inet legacy-dns-vip input | "
+            "${pkgs.jq}/bin/jq '[.nftables[] | .rule? | .expr[]? | .counter? | select(. != null) | .packets] | add'"
+        ))
+
     def collect_monitoring():
         dns.succeed("systemctl start dns-monitoring.service")
         return dns.succeed("${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:9100/metrics").splitlines()
@@ -269,7 +276,7 @@ pkgs.testers.runNixOSTest {
         dns.succeed("systemctl restart blocky.service")
         client.wait_for_file("/run/list-requested")
         dns.wait_until_succeeds("test \"$(dig @127.0.53.20 blocky-healthcheck.invalid A +short)\" = 0.0.0.0", timeout=20)
-        check_vip("192.0.2.53")
+        check_vip("${legacyVip}")
         client.succeed("touch /run/list-ready")
         cached_ad = "test \"$(dig @127.0.53.20 downloaded-ad.invalid A +short)\" = 0.0.0.0"
         dns.wait_until_succeeds(cached_ad)
@@ -278,8 +285,19 @@ pkgs.testers.runNixOSTest {
         client.wait_for_file("/run/list-requested")
         dns.wait_until_succeeds(cached_ad, timeout=20)
         client.succeed("touch /run/list-ready")
-        check_vip("192.0.2.53")
+        check_vip("${legacyVip}")
         dns.succeed("dns-vip-ready --wait 30s")
+
+    with subtest("Legacy VIP attribution records actual clients for UDP and TCP"):
+        logs = "journalctl -k -o cat | grep -F 'legacy-dns-vip: '"
+        for protocol in ["UDP", "TCP"]:
+            dns.wait_until_succeeds(
+                f"{logs} | grep -F 'SRC=10.254.53.1 DST=${legacyVip} ' | grep -F 'PROTO={protocol} ' | grep -F 'DPT=53'",
+                timeout=20,
+            )
+        dns.fail(f"{logs} | grep -F 'gateway.cbannister.casa'")
+        dns.succeed("nft list chain inet legacy-dns-vip input | grep -F 'limit rate 10/minute burst 20 packets'")
+        assert legacy_packets() >= 2
 
     with subtest("A healthy Blocky is insufficient when dnsdist cannot reach it"):
         probe = "dig @127.0.0.1 -p 5380 blocky-healthcheck.invalid A +short +tries=1 +time=2"
@@ -292,15 +310,15 @@ pkgs.testers.runNixOSTest {
         # The previous successful query cannot mask the failed frontend path.
         dns.fail(f"test \"$({probe})\" = 0.0.0.0")
         dns.fail("dns-vip-ready")
-        client.wait_until_succeeds("test -z \"$(ip -4 route show 192.0.2.53/32)\"")
+        client.wait_until_succeeds("test -z \"$(ip -4 route show ${legacyVip}/32)\"")
         dns.succeed("nft delete table inet dns_test")
         dns.succeed("dns-vip-ready --wait 30s")
         dns.succeed(f"test \"$({probe})\" = 0.0.0.0")
-        check_vip("192.0.2.53")
+        check_vip("${legacyVip}")
 
     with subtest("AV reaches the cluster DNS view through the resolver VIP"):
         dns.succeed("ip addr add 10.1.3.16/32 dev lo")
-        dns.wait_until_succeeds("dig -b 10.1.3.16 @192.0.2.53 silo.cbannister.xyz A +short +tries=1 +time=2 | grep -Fx 10.45.0.11")
+        dns.wait_until_succeeds("dig -b 10.1.3.16 @${legacyVip} silo.cbannister.xyz A +short +tries=1 +time=2 | grep -Fx 10.45.0.11")
 
     with subtest("The monitor reconciles BIRD state after a manual withdrawal and daemon restart"):
         dns.succeed("birdc disable dnsvip_direct")
@@ -310,7 +328,7 @@ pkgs.testers.runNixOSTest {
         dns.succeed("systemctl restart bird.service")
         dns.succeed("dns-vip-ready --wait 30s")
         assert dns.succeed("systemctl show dns-healthcheck.service -p MainPID --value").strip() == monitor_pid
-        check_vip("192.0.2.53")
+        check_vip("${legacyVip}")
 
     with subtest("The hardened health check runs without root and DNS metrics are node-local"):
         dns.succeed(
@@ -340,7 +358,7 @@ pkgs.testers.runNixOSTest {
         # Give a local test client an address in the filtered trusted subnet.
         dns.succeed("ip addr add 10.1.2.50/32 dev lo")
         for machine, source in [(client, ""), (dns, "-b 10.1.2.50")]:
-            dnssec_query = f"dig {source} @192.0.2.53 +tries=1 +time=3 +dnssec"
+            dnssec_query = f"dig {source} @${legacyVip} +tries=1 +time=3 +dnssec"
             machine.wait_until_succeeds(
                 f"{dnssec_query} valid.resolver-test.example.net A | grep 'flags:.* ad[ ;]'",
                 timeout=75,
@@ -349,10 +367,10 @@ pkgs.testers.runNixOSTest {
                 f"{dnssec_query} bogus.resolver-test.example.net A | grep 'status: SERVFAIL'"
             )
         dns.succeed(
-            "test \"$(dig -b 10.1.2.50 @192.0.2.53 blocky-healthcheck.invalid A +short +tries=1 +time=2)\" = 0.0.0.0"
+            "test \"$(dig -b 10.1.2.50 @${legacyVip} blocky-healthcheck.invalid A +short +tries=1 +time=2)\" = 0.0.0.0"
         )
         client.succeed(
-            "dig @192.0.2.53 blocky-healthcheck.invalid A +tries=1 +time=2 | grep 'status: NXDOMAIN'"
+            "dig @${legacyVip} blocky-healthcheck.invalid A +tries=1 +time=2 | grep 'status: NXDOMAIN'"
         )
         client.succeed(
             "dig @10.254.53.0 valid.resolver-test.example.net A +tries=1 +time=1 | grep 'status: REFUSED'"
@@ -365,7 +383,7 @@ pkgs.testers.runNixOSTest {
         assert 'dns_filtered_probe_success{probe="blocked"} 1' in metrics
         assert 'dns_filtered_probe_success{probe="allowed"} 1' in metrics
         assert 'dns_bgp_established 1' in metrics
-        assert 'dns_bgp_vip_exported{vip="192.0.2.53"} 1' in metrics
+        assert 'dns_bgp_vip_exported{vip="${legacyVip}"} 1' in metrics
         assert 'dns_bind_zone_up{role="primary",zone="cbannister.casa"} 1' in metrics
         assert 'dns_bind_zone_serial{role="secondary",zone="dhcp.cbannister.casa"} 42' in metrics
         expiry = next(line.split()[-1] for line in metrics if line.startswith('dns_bind_zone_expiry_timestamp_seconds{role="secondary",zone="dhcp.cbannister.casa"}'))
@@ -376,7 +394,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("Blocky sees every filtered query with the actual client address"):
         dns.succeed("ip -6 addr add fd74:f571:d3bd:20::50/128 dev lo nodad")
-        for source, vip in [("10.1.2.50", "192.0.2.53"), ("fd74:f571:d3bd:20::50", "fd74:f571:d3bd:53::53")]:
+        for source, vip in [("10.1.2.50", "${legacyVip}"), ("fd74:f571:d3bd:20::50", "fd74:f571:d3bd:53::53")]:
             dig = f"dig -b {source} @{vip} +tries=1 +time=3 +subnet=10.1.2.99/32"
             dns.succeed(f"{dig} blocky-healthcheck.invalid A +noall +answer | grep -E '[[:space:]]60[[:space:]]+IN[[:space:]]+A[[:space:]]+0[.]0[.]0[.]0$'")
             for _ in range(2):
@@ -393,7 +411,7 @@ pkgs.testers.runNixOSTest {
             dns.succeed(f"dig @127.0.53.30 private.resolver-test.example.net {rrtype} +tries=1 +time=3 | grep 'status: REFUSED'")
         for machine, source in [(client, ""), (dns, "-b 10.1.2.50")]:
             machine.wait_until_succeeds(
-                f"dig {source} @192.0.2.53 plex.cbannister.xyz A +short +tries=1 +time=3 | grep -Fx 10.45.0.11",
+                f"dig {source} @${legacyVip} plex.cbannister.xyz A +short +tries=1 +time=3 | grep -Fx 10.45.0.11",
                 timeout=75,
             )
 
@@ -414,19 +432,19 @@ pkgs.testers.runNixOSTest {
         # A direct query checks Blocky's deadline independently of dnsdist.
         dns.succeed("dig @127.0.53.20 valid.resolver-test.example.net A +tries=1 +time=7 +notcp +ignore | grep 'status: SERVFAIL'")
         for transport in ["+notcp +ignore", "+tcp"]:
-            dns.succeed(f"dig -b 10.1.2.50 @192.0.2.53 valid.resolver-test.example.net A +tries=1 +time=8 {transport} | grep 'status: SERVFAIL'")
+            dns.succeed(f"dig -b 10.1.2.50 @${legacyVip} valid.resolver-test.example.net A +tries=1 +time=8 {transport} | grep 'status: SERVFAIL'")
         dns.succeed("dns-vip-ready")
         metrics = collect_monitoring()
         assert 'dns_filtered_probe_success{probe="allowed"} 0' in metrics
         assert 'dns_filtered_probe_success{probe="blocked"} 1' in metrics
-        assert 'dns_bgp_vip_exported{vip="192.0.2.53"} 1' in metrics
+        assert 'dns_bgp_vip_exported{vip="${legacyVip}"} 1' in metrics
         dns.succeed("nft delete table inet dns_test")
 
     with subtest("Loss of the resolver withdraws the VIP and the cache survives restart"):
         for name in ["stale", "stale-tcp", "stale-unfiltered"]:
             dns.succeed(f"test \"$(dig @127.0.53.30 {name}.resolver-test.example.net A +short +tries=1 +time=3)\" = 192.0.2.84")
         dns.succeed("systemctl stop knot-resolver.service")
-        client.wait_until_succeeds("test -z \"$(ip -4 route show 192.0.2.53/32)\"")
+        client.wait_until_succeeds("test -z \"$(ip -4 route show ${legacyVip}/32)\"")
         client.succeed("systemctl stop bind.service")
         # Simulate a silent authority outage instead of an immediate ICMP port unreachable.
         dns.succeed("nft add rule inet knot-resolver output ip daddr 192.0.2.54 drop")
@@ -434,13 +452,13 @@ pkgs.testers.runNixOSTest {
         dns.succeed(
             "test \"$(dig @127.0.53.30 valid.resolver-test.example.net A +short +tries=1 +time=2)\" = 192.0.2.80"
         )
-        check_vip("192.0.2.53")
+        check_vip("${legacyVip}")
 
     with subtest("The OOB reverse zone is answered by the local BIND"):
         # Without the dnsdist routing the query would go to an upstream the
         # test network cannot reach.
         client.succeed(
-            "test \"$(dig @192.0.2.53 -x 10.1.254.10 +short +tries=1 +time=2)\" = pikvm.cbannister.casa."
+            "test \"$(dig @${legacyVip} -x 10.1.254.10 +short +tries=1 +time=2)\" = pikvm.cbannister.casa."
         )
 
     with subtest("Expired answers survive an authority outage within the filtered and unfiltered timeouts"):
@@ -451,44 +469,50 @@ pkgs.testers.runNixOSTest {
             (dns, "-b 10.1.2.50", "stale-tcp", "+tcp"),
             (client, "", "stale-unfiltered", "+notcp +ignore"),
         ]:
-            machine.succeed(f"test \"$(dig {source} @192.0.2.53 {name}.resolver-test.example.net A +short +tries=1 +time=8 {transport})\" = 192.0.2.84")
+            machine.succeed(f"test \"$(dig {source} @${legacyVip} {name}.resolver-test.example.net A +short +tries=1 +time=8 {transport})\" = 192.0.2.84")
 
     with subtest("Adding a VIP serves both addresses"):
         dns.succeed(f"{booted_system}/specialisation/overlap/bin/switch-to-configuration test")
-        check_vip("192.0.2.53")
+        before = legacy_packets()
         check_vip("198.51.100.53")
+        dns.succeed("dns-vip-ready")
+        assert legacy_packets() == before
+        check_vip("${legacyVip}")
+        assert legacy_packets() > before
         metrics = collect_monitoring()
-        assert 'dns_bgp_vip_exported{vip="192.0.2.53"} 1' in metrics
+        assert 'dns_bgp_vip_exported{vip="${legacyVip}"} 1' in metrics
         assert 'dns_bgp_vip_exported{vip="198.51.100.53"} 1' in metrics
 
     for backend in ["bind", "blocky"]:
         with subtest(f"Stopping {backend} withdraws both VIPs and recovery needs no frontend restart"):
             dns.succeed(f"systemctl stop {backend}.service")
-            for address in ["192.0.2.53", "198.51.100.53"]:
+            for address in ["${legacyVip}", "198.51.100.53"]:
                 client.wait_until_succeeds(f"test -z \"$(ip -4 route show {address}/32)\"")
             dns.succeed("systemctl is-active dnsdist.service")
             dns.succeed(f"systemctl start {backend}.service")
-            check_vip("192.0.2.53")
+            check_vip("${legacyVip}")
             check_vip("198.51.100.53")
 
     with subtest("Restarting the frontend preserves both listeners"):
         dns.succeed("systemctl restart dnsdist.service")
-        check_vip("192.0.2.53")
+        check_vip("${legacyVip}")
         check_vip("198.51.100.53")
 
     with subtest("Removing the old VIP leaves only the replacement"):
         dns.succeed(f"{booted_system}/specialisation/replacement/bin/switch-to-configuration test")
         check_vip("198.51.100.53")
-        dns.fail("ip -4 -o address show dev dnsvip | grep -F 'inet 192.0.2.53/32 '")
-        client.wait_until_succeeds('test -z "$(ip -4 route show 192.0.2.53/32)"')
-        dns.fail("ss -H -lntu | grep -F '192.0.2.53:53 '")
+        dns.fail("ip -4 -o address show dev dnsvip | grep -F 'inet ${legacyVip}/32 '")
+        client.wait_until_succeeds('test -z "$(ip -4 route show ${legacyVip}/32)"')
+        dns.fail("ss -H -lntu | grep -F '${legacyVip}:53 '")
+        dns.fail("nft list table inet legacy-dns-vip")
         metrics = collect_monitoring()
         assert 'dns_bgp_vip_exported{vip="198.51.100.53"} 1' in metrics
-        assert not any(line.startswith('dns_bgp_vip_exported{vip="192.0.2.53"}') for line in metrics)
+        assert not any(line.startswith('dns_bgp_vip_exported{vip="${legacyVip}"}') for line in metrics)
 
     with subtest("Reapplying the replacement configuration is idempotent"):
         dns.succeed(f"{booted_system}/specialisation/replacement/bin/switch-to-configuration test")
         check_vip("198.51.100.53")
-        client.succeed('test -z "$(ip -4 route show 192.0.2.53/32)"')
+        client.succeed('test -z "$(ip -4 route show ${legacyVip}/32)"')
+        dns.fail("nft list table inet legacy-dns-vip")
   '';
 }
