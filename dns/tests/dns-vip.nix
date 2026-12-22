@@ -43,6 +43,8 @@ let
     valid IN A 192.0.2.80
     bogus IN A 192.0.2.81
     stale 5 IN A 192.0.2.84
+    stale-tcp 5 IN A 192.0.2.84
+    stale-unfiltered 5 IN A 192.0.2.84
     attribution IN A 192.0.2.83
     private IN A 10.45.0.11
     private IN AAAA fd74:f571:d3bd:20::20
@@ -368,8 +370,21 @@ pkgs.testers.runNixOSTest {
         )
         dns.succeed("nft list chain inet knot-resolver output | grep -E 'counter packets [1-9][0-9]*'")
 
+    with subtest("Silent loss of Blocky's upstream returns SERVFAIL within the query budget"):
+        blocky_uid = dns.succeed("id -u blocky").strip()
+        dns.succeed("nft add table inet dns_test")
+        dns.succeed("nft add chain inet dns_test output '{ type filter hook output priority filter; policy accept; }'")
+        dns.succeed(f"nft add rule inet dns_test output meta skuid {blocky_uid} ip daddr 127.0.53.30 drop")
+        # A direct query checks Blocky's deadline independently of dnsdist.
+        dns.succeed("dig @127.0.53.20 valid.resolver-test.example.net A +tries=1 +time=7 +notcp +ignore | grep 'status: SERVFAIL'")
+        for transport in ["+notcp +ignore", "+tcp"]:
+            dns.succeed(f"dig -b 10.1.2.50 @192.0.2.53 valid.resolver-test.example.net A +tries=1 +time=8 {transport} | grep 'status: SERVFAIL'")
+        dns.succeed("dns-vip-ready")
+        dns.succeed("nft delete table inet dns_test")
+
     with subtest("Loss of the resolver withdraws the VIP and the cache survives restart"):
-        dns.succeed("test \"$(dig @127.0.53.30 stale.resolver-test.example.net A +short +tries=1 +time=3)\" = 192.0.2.84")
+        for name in ["stale", "stale-tcp", "stale-unfiltered"]:
+            dns.succeed(f"test \"$(dig @127.0.53.30 {name}.resolver-test.example.net A +short +tries=1 +time=3)\" = 192.0.2.84")
         dns.succeed("systemctl stop knot-resolver.service")
         client.wait_until_succeeds("test -z \"$(ip -4 route show 192.0.2.53/32)\"")
         client.succeed("systemctl stop bind.service")
@@ -391,9 +406,12 @@ pkgs.testers.runNixOSTest {
     with subtest("Expired answers survive an authority outage within the filtered and unfiltered timeouts"):
         # The test authority is offline. Wait past the 5-second TTL even on a fast restart.
         dns.succeed("sleep 6")
-        for machine, source in [(dns, "-b 10.1.2.50"), (client, "")]:
-            machine.succeed(f"test \"$(dig {source} @192.0.2.53 stale.resolver-test.example.net A +short +tries=1 +time=7)\" = 192.0.2.84")
-
+        for machine, source, name, transport in [
+            (dns, "-b 10.1.2.50", "stale", "+notcp +ignore"),
+            (dns, "-b 10.1.2.50", "stale-tcp", "+tcp"),
+            (client, "", "stale-unfiltered", "+notcp +ignore"),
+        ]:
+            machine.succeed(f"test \"$(dig {source} @192.0.2.53 {name}.resolver-test.example.net A +short +tries=1 +time=8 {transport})\" = 192.0.2.84")
 
     with subtest("Adding a VIP serves both addresses"):
         dns.succeed(f"{booted_system}/specialisation/overlap/bin/switch-to-configuration test")

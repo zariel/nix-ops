@@ -1,0 +1,49 @@
+--- a/resolver/upstream_resolver.go
++++ b/resolver/upstream_resolver.go
+@@ -235 +235,2 @@
+-				Net: transportTCP,
++				Net:     transportTCP,
++				Timeout: cfg.Timeout.ToDuration(),
+@@ -238 +239,2 @@
+-				Net: transportUDP,
++				Net:     transportUDP,
++				Timeout: cfg.Timeout.ToDuration(),
+@@ -642,0 +645,7 @@
++
++	// A plain DNS upstream needs one budget across UDP, TCP fallback and retries.
++	if r.cfg.Net == config.NetProtocolTcpUdp {
++		var cancel context.CancelFunc
++		ctx, cancel = context.WithTimeout(ctx, r.cfg.Timeout.ToDuration())
++		defer cancel()
++	}
+--- a/resolver/upstream_resolver_test.go
++++ b/resolver/upstream_resolver_test.go
+@@ -184,22 +184,6 @@
+-			It("should perform a retry with 3 attempts", func() {
+-				By("2 attempts with timeout -> should resolve with third attempt", func() {
+-					counter.Store(0)
+-					attemptsWithTimeout.Store(2)
+-
+-					Expect(sut.Resolve(ctx, newRequest("example.com.", A))).
+-						Should(
+-							SatisfyAll(
+-								BeDNSRecord("example.com.", A, "123.124.122.122"),
+-								HaveResponseType(ResponseTypeRESOLVED),
+-								HaveReturnCode(dns.RcodeSuccess),
+-								HaveTTL(BeNumerically("==", 123)),
+-							))
+-				})
+-
+-				By("3 attempts with timeout -> should return error", func() {
+-					counter.Store(0)
+-					attemptsWithTimeout.Store(3)
+-					_, err := sut.Resolve(ctx, newRequest("example.com.", A))
+-					Expect(err).Should(HaveOccurred())
+-					Expect(err.Error()).Should(ContainSubstring("i/o timeout"))
+-				})
++			It("stops when the shared timeout has elapsed", func() {
++				counter.Store(0)
++				attemptsWithTimeout.Store(1)
++				_, err := sut.Resolve(ctx, newRequest("example.com.", A))
++				Expect(err).Should(HaveOccurred())
++				Expect(counter.Load()).Should(Equal(int32(1)))

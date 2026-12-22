@@ -20,6 +20,16 @@ in
 {
   config = mkIf cfg.enable {
     services.blocky = {
+      # Plain DNS exchanges must honor the configured timeout across retries.
+      # Review this patch when updating Blocky.
+      package =
+        assert elem pkgs.blocky.version [
+          "0.37.0"
+          "0.38.0"
+        ];
+        pkgs.blocky.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./files/blocky/plain-dns-timeout.patch ];
+        });
       settings = {
         ports = {
           dns = "127.0.53.20:53";
@@ -30,7 +40,7 @@ in
           groups.default = [ "tcp+udp:${resolverAddress}:53" ];
           # Start filtering even if the startup probe cannot reach public DNS.
           init.strategy = "fast";
-          # Leave time for Knot to retry authorities and serve stale data.
+          # Shared budget for UDP, TCP fallback and retries, including stale replies.
           timeout = "6s";
         };
 
@@ -131,7 +141,7 @@ in
         ExecStartPre = pkgs.writeShellScript "blocky-preflight" ''
           set -euo pipefail
           # Sanity check that the packaged binary exists before start
-          test -x ${pkgs.blocky}/bin/blocky
+          test -x ${config.services.blocky.package}/bin/blocky
         '';
       };
     };
