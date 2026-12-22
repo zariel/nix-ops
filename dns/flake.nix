@@ -37,15 +37,24 @@
       nixosConfigurations = {
         dns1 = mkSystem {
           name = "dns1";
-          extraModules = [ ../roles/server ];
+          extraModules = [
+            ../roles/server
+            ./vpn.nix
+          ];
         };
         dns2 = mkSystem {
           name = "dns2";
-          extraModules = [ ../roles/server ];
+          extraModules = [
+            ../roles/server
+            ./vpn.nix
+          ];
         };
         dns3 = mkSystem {
           name = "dns3";
-          extraModules = [ ../roles/server ];
+          extraModules = [
+            ../roles/server
+            ./vpn.nix
+          ];
         };
       };
 

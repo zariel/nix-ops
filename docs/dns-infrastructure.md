@@ -144,10 +144,21 @@ Key points:
 - Listens on: `127.0.53.10:53` and the node's `10.254.53.x:53` address
 - Hosts zones:
   - `cbannister.casa` (home domain)
+  - `vpn.cbannister.casa` (dynamic IPv4 apex, primary on dns1)
   - `unifi` (network management)
   - `dhcp.cbannister.casa` (secondary)
   - Reverse zones for `10.1.0.0/24`, `10.1.1.0/24`, `10.1.2.0/24`,
     `10.1.3.0/24`, `10.1.4.0/24`, `10.1.31.0/24`, `10.1.50.0/24` and `192.168.2.0/24` (secondaries)
+
+The static parent delegates `vpn.cbannister.casa` to dns1, dns2 and dns3.
+The gateway publishes its WAN IPv4 address to dns1 (`10.254.53.0`) every time
+ddclient detects a change. Only the apex A record accepts signed updates from
+`gateway-ddns`. The SOPS key lives in `secrets/vpn-ddns.yaml` and the VyOS copy
+in `config-parts/vpn-ddns.sops.yaml`. Rotate both together until cutover.
+The primary seeds the zone once. Preserve its zone file and journal together
+under `/var/lib/bind`. Secondaries serve the last copy for up to 30 days without
+a successful refresh. Compare the SOA serial and A record directly on
+`10.254.53.0`, `10.254.53.2` and `10.254.53.4` after a change.
 
 The writable BIND primary for the DHCP zones is at `10.5.0.53`. Until cutover it is
 the `dhcp-dns` container on the VyOS gateway, which dhcpd updates by DDNS with a local

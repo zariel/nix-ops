@@ -1,8 +1,12 @@
 keys:
+  - &dns1 age1rk8pz4vak9f3054pg9333ugdjpr49aznw0n4y8sqhx9ue74s8exsfsalh7
   - &gaming age1z9g7kdjfxx7z7qnun0qu00xzycv9958w3aarj7d82emcg6mvtfyquspvnp
   - &gateway age1skvf5vnhjcdms73vly896ewm0wc66njea9y0zuf2en9jfgy95fnqgp04yp
 
 creation_rules:
+  - path_regex: secrets/vpn-ddns[.]yaml$
+    key_groups:
+      - age: [*gaming, *gateway, *dns1]
   - path_regex: secrets/gateway(-ddns|-cloudflare)?\.yaml$
     key_groups:
       - age:

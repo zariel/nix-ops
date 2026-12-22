@@ -2,7 +2,7 @@
 $TTL 5m
 $ORIGIN cbannister.casa.
 @ IN SOA gateway.cbannister.casa. gateway.cbannister.casa. (
-  2026121702       ; serial number; YYYYMMDDNN format
+  2026121801       ; serial number; YYYYMMDDNN format
   2h               ; refresh period
   1h               ; retry period
   14d              ; expire time
@@ -11,6 +11,10 @@ $ORIGIN cbannister.casa.
 
 ; NS Records
 @                        IN  NS gateway.cbannister.casa.
+
+vpn IN NS dns1.cbannister.casa.
+vpn IN NS dns2.cbannister.casa.
+vpn IN NS dns3.cbannister.casa.
 
 ; LAN
 gateway                  IN  A  @GATEWAY_ADDRESS@
