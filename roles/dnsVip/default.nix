@@ -93,13 +93,6 @@ in
       '';
     };
 
-    # Trust the gateway in case the two clocks disagree, and prefer it
-    # whenever it is selectable. Beefchunk is available for fallback.
-    services.chrony.servers = [
-      "${(import ../gateway-services/settings.nix).addresses.ntp} prefer trust"
-      network.beefchunkNtp
-    ];
-
     # Configure VIP dummy interfaces
     systemd.network = {
       enable = true;

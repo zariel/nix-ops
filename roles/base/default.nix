@@ -111,10 +111,12 @@
   services.openssh.enable = true;
   services.prometheus.exporters.node.enable = true;
 
-  # Hosts routed by the core switch add its NTP service as a second source.
+  # Trust the gateway if the clocks disagree, and prefer it whenever it is
+  # selectable. Beefchunk is available for fallback.
   services.chrony.enable = true;
-  networking.timeServers = lib.mkDefault [
-    (import ../gateway-services/settings.nix).addresses.ntp
+  services.chrony.servers = lib.mkDefault [
+    "${(import ../gateway-services/settings.nix).addresses.ntp} prefer trust"
+    (import ../../lib/network.nix).beefchunkNtp
   ];
 
   # State version
