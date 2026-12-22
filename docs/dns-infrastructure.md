@@ -77,7 +77,8 @@ assignment, DNS listener, and BGP announcement after deployment.
 - Listens on every configured IPv4 VIP on UDP and TCP port 53, plus the local IPv6 VIP
 - Health check listener: `127.0.0.1:5380` (for node health monitoring)
 - Routes queries based on source IP and domain patterns
-- Provides caching, metrics (Prometheus on port 5383)
+- Exposes Prometheus metrics on port 5383. Both public pools leave response caching to Knot.
+- For Blocky, dnsdist replaces client-provided EDNS Client Subnet (ECS) data with the source IPv4 /32 or IPv6 /128. Blocky uses that address for its query logs and strips ECS before forwarding to Knot.
 
 **Backend Pools:**
 - **bind**: Local Bind server (`127.0.53.10:53`)
@@ -88,7 +89,7 @@ assignment, DNS listener, and BGP announcement after deployment.
 **Backend Health Checks:**
 DNSdist performs "lazy" health checks on backends:
 - Monitors real query traffic as health probes
-- Only does synthetic checks if no traffic for 30+ seconds
+- Uses synthetic checks to confirm suspected failures and detect recovery
 - Each backend has individual health check settings
 - Blocky is checked with a deterministic local denylist entry, independently of Internet connectivity
 - Knot Resolver is checked with its built-in `localhost.` record
@@ -111,6 +112,7 @@ DNSdist performs "lazy" health checks on backends:
 - When disabled: BGP withdraws all VIP announcements.
 - Provides automatic failover between nodes
 - Each node uses a dedicated point-to-point link toward the Brocade ICX7250.
+- BIRD proposes a 15-second hold time and a 5-second keepalive interval. The negotiated hold timer covers a silent node failure when the health checker cannot withdraw routes. Check that the peer accepts the proposed timer before rollout.
 
 #### Brocade ICX7250 configuration
 
@@ -165,14 +167,17 @@ verification commands.
 
 **Blocky (Ad-Blocking DNS)**
 - Listens on: `127.0.53.20:53`
-- Sends public queries to Knot Resolver over loopback
+- Checks each filtered request against current policy and sends permitted queries to Knot Resolver over loopback. Blocky's DNS response cache is disabled. Blocked answers carry a 60-second TTL, so clients can still cache them briefly.
 - Blocklists: ads, fake news, gambling
-- Web UI on port 4000
+- The HTTP API and metrics listen only on `127.0.0.1:4000`. Use a local connection or SSH tunnel for administration.
+- Fast startup loads the local health record and any lists cached in `/var/cache/blocky/lists` before refreshing remote sources. Each node owns its cache. The health check verifies local blocking even on first boot when no downloaded lists are available. Monitor list counts and refresh failures separately.
 
 **Knot Resolver (Recursive DNS)**
 
 - Listens only on `127.0.53.30:53`. It performs iterative resolution using root hints and validates DNSSEC with the packaged root trust anchors.
-- Keeps a `128M` LMDB cache in `/var/cache/knot-resolver` on each node. Cached answers survive service restarts and reboots and still expire according to their TTLs.
+- Owns the only recursive response cache on each node, a persistent `128M` LMDB cache in `/var/cache/knot-resolver`. Filtered and unfiltered clients share the underlying DNS data. Synthesized Blocky answers never enter this cache.
+- When an authority is unreachable, Knot can serve records up to one day past expiry. Retries can take roughly four seconds. Blocky allows six seconds for Knot, and dnsdist allows seven seconds for Blocky and six for direct Knot queries. Clients with shorter timeouts may retry first.
+- Rebinding protection rejects private A and AAAA records from Internet servers without domain exceptions. Internal BIND zones bypass recursion, so cluster records such as `plex.cbannister.xyz` can resolve to a private gateway address. The protection does not check embedded address hints in HTTPS or SVCB records.
 - An nftables rule blocks resolver-originated UDP and TCP DNS to private, shared, loopback and link-local destinations and to every configured IPv4 VIP. Knot Resolver returns NXDOMAIN locally for `cbannister.casa` and `unifi`. DNSdist handles client lookups for those zones via BIND where allowed by the existing routing policy.
 - Internet recursion requires outbound UDP and TCP port 53 from each node. Knot Resolver uses QNAME minimisation to limit the part of each name exposed to delegation servers. Iterative queries to Internet authorities use cleartext DNS.
 
@@ -188,7 +193,8 @@ The VIP health check is designed to detect **node-level failures** only:
 - ✅ dnsdist misconfigured and can't route
 - ✅ Critical local services (Bind, Blocky or Knot Resolver) not functioning
 - ✅ Blocky's filtering engine not enforcing its local denylist
-- ✅ Node isolated from network
+
+BGP handles loss of the peer connection independently of the local DNS probes.
 
 The health check should **NOT** withdraw VIP for:
 - ❌ Internet outages (local DNS should continue working)
@@ -210,21 +216,22 @@ The health check should **NOT** withdraw VIP for:
 - DNS timeout: 2 seconds
 - Query port: 5380 (localhost health check listener)
 
-**State Machine**:
-```
-Health Check PASSES:
-├─ If not advertising: increment success_count
-│  └─ If success_count >= 2: Enable BIRD direct VIP routes
-└─ If advertising: Reset success_count
+**Advertisement and recovery**
 
-Health Check FAILS:
-├─ If advertising: increment failure_count
-│  └─ If failure_count >= 3: Disable BIRD direct VIP routes
-└─ If not advertising: Reset failure_count
-```
+BIRD starts with `dnsvip_direct` disabled. On every pass the monitor reads the
+protocol state from BIRD and runs the three DNS checks. Two consecutive passes
+allow the monitor to enable a down protocol. Three consecutive failures cause
+it to disable an up protocol. Each action is verified on the next poll and
+retried if needed. An unreadable BIRD state is logged and no action is taken
+until the monitor can read it again. Restarting the monitor alone leaves a
+healthy advertisement in place.
 
-**Failover Time**: ~15 seconds (3 failures × 5 second interval)
-**Recovery Time**: ~10 seconds (2 successes × 5 second interval)
+The monitor sleeps five seconds after each set of probes. With quick replies,
+withdrawal takes about 10–15 seconds and recovery takes about 5–10 seconds,
+plus routing convergence. Probe and control socket timeouts add to those times.
+dnsdist starts after the backends and stays running across their restarts.
+The packaged service checks the complete generated configuration with
+`dnsdist --check-config` before starting.
 
 ### Design Decision: Why Local Queries?
 
@@ -318,13 +325,18 @@ listener restart, removal of the old VIP, and repeated configuration activation.
 It also checks DNSSEC acceptance and rejection through both public lookup paths,
 blocked resolver egress to the LAN, VIP withdrawal when Knot Resolver stops,
 and cached answers after a resolver restart with the test authority offline.
-Blocky uses a local test denylist so the test needs no external DNS services.
+A test HTTP server delays list downloads to check initial filtering and
+cached list recovery. The test also covers BIRD state changes and restarts,
+independent BIND and Blocky recovery, forward and reverse lookups, AV
+split DNS, IPv4 and IPv6 filtered client attribution, blocked-answer TTLs, rebinding
+protection, split-horizon cluster records and stale answers with the authority offline.
+It uses no external DNS services.
 
 ## Monitoring
 
 ### Metrics
-- **Node-local vmagent**: Scrapes Blocky, dnsdist, node_exporter and Knot Resolver, then writes through the internal VMAuth VIP. Knot is scraped over `/run/knot-resolver/kres-api.sock`. Check all four jobs at `http://127.0.0.1:8429/targets` on each node.
-- **DNS VIP probes**: Kubernetes blackbox probes query the VIP from the client side of the path. DNS node exporter samples that stop arriving trigger `DNSNodeMetricsMissing` after the absence persists.
+- **Node-local vmagent** scrapes Blocky, dnsdist, node_exporter and Knot Resolver, then writes through the internal VMAuth VIP. Blocky is scraped on loopback with its existing instance label. Knot is scraped over `/run/knot-resolver/kres-api.sock`. A socket ACL failure can interrupt scraping while DNS continues to serve queries. Check all four jobs at `http://127.0.0.1:8429/targets` on each node.
+- **DNS VIP probes** query the VIP from Kubernetes. DNS node exporter samples that stop arriving trigger `DNSNodeMetricsMissing` after the absence persists.
 - **Vector**: Ships structured journal events to VictoriaLogs and exports internal metrics on `http://<node-ip>:9598/metrics`
 - **Health Check**: Logs to systemd journal (`journalctl -u dns-healthcheck`)
 

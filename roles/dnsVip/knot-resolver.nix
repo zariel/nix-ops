@@ -32,6 +32,10 @@ in
           size-max = "128M";
         };
         dnssec.enable = true;
+        options = {
+          serve-stale = true;
+          rebinding-protection = true;
+        };
         monitoring.metrics = "always";
         local-data.rules = [
           {
@@ -71,8 +75,8 @@ in
       requires = [ "nftables.service" ];
       after = [ "nftables.service" ];
       serviceConfig = {
-        # Grant the scraping group access to this socket without opening the cache.
-        ExecStartPost = "${pkgs.acl}/bin/setfacl -m g:knot-resolver:rw /run/knot-resolver/kres-api.sock";
+        # Grant access to metrics without making DNS startup depend on the socket ACL.
+        ExecStartPost = "-${pkgs.acl}/bin/setfacl -m g:knot-resolver:rw /run/knot-resolver/kres-api.sock";
         Slice = "dns-critical.slice";
         NoNewPrivileges = true;
         PrivateDevices = true;

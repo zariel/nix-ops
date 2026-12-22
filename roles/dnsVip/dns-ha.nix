@@ -20,11 +20,11 @@ let
     SUCCESS_THRESHOLD=${toString cfg.successThreshold}
     DNS_TIMEOUT=${toString cfg.dnsTimeout}
     HEALTH_CHECK_PORT=${toString cfg.healthCheckPort}
-    BIRD_PROTOCOL="${cfg.birdProtocolName}"
+    BIRDC=${getExe' config.services.bird.package "birdc"}
+    BIRD_PROTOCOL=${escapeShellArg cfg.birdProtocolName}
 
     failure_count=0
     success_count=0
-    advertising=false
 
     log() {
       echo "$(date '+%Y-%m-%d %H:%M:%S') - $*"
@@ -55,73 +55,66 @@ let
       [ "$resolver_answer" = "127.0.0.1" ]
     }
 
-    is_bird_advertising() {
-      ${pkgs.bird2}/bin/birdc show protocols "$BIRD_PROTOCOL" | grep -q "up"
+    get_bird_state() {
+      local protocols
+      protocols=$(timeout 2 "$BIRDC" show protocols "$BIRD_PROTOCOL" 2>/dev/null) || return 1
+      ${pkgs.gawk}/bin/awk -v protocol="$BIRD_PROTOCOL" '
+        $1 == protocol && $2 == "Direct" && ($4 == "up" || $4 == "down") { state = $4 }
+        END {
+          if (!state) exit 1
+          print state
+        }
+      ' <<< "$protocols"
     }
 
-    enable_bird_advertisement() {
-      if ! is_bird_advertising; then
-        log "HEALTH OK - Enabling BIRD VIP advertisements after $success_count consecutive successes"
-        ${pkgs.bird2}/bin/birdc enable "$BIRD_PROTOCOL" > /dev/null 2>&1 || log "WARNING: Failed to enable BIRD IPv4 protocol"
-        advertising=true
-        failure_count=0
-        success_count=0
+    change_bird_advertisement() {
+      local action=$1 response
+
+      if ! response=$(timeout 2 "$BIRDC" "$action" "$BIRD_PROTOCOL" 2>&1); then
+        log "WARNING - Failed to $action BIRD protocol $BIRD_PROTOCOL ($response)"
       fi
     }
-
-    disable_bird_advertisement() {
-      if is_bird_advertising; then
-        log "HEALTH FAILED - Disabling BIRD VIP advertisements after $failure_count consecutive failures"
-        ${pkgs.bird2}/bin/birdc disable "$BIRD_PROTOCOL" > /dev/null 2>&1 || log "WARNING: Failed to disable BIRD IPv4 protocol"
-        advertising=false
-        failure_count=0
-        success_count=0
-      fi
-    }
-
-    # Initialize state - start with advertisement disabled for clean startup
-    if is_bird_advertising; then
-      log "Starting with BIRD advertising enabled - disabling for clean startup"
-      ${pkgs.bird2}/bin/birdc disable "$BIRD_PROTOCOL" > /dev/null 2>&1 || true
-      advertising=false
-    else
-      log "Starting with BIRD advertising disabled"
-      advertising=false
-    fi
 
     log "DNS health monitoring started (check every ''${CHECK_INTERVAL}s, fail threshold: $FAILURE_THRESHOLD, success threshold: $SUCCESS_THRESHOLD)"
 
     while true; do
+      # Read the protocol state again on every iteration, including after failed
+      # commands and BIRD restarts. Keep probing DNS while BIRD is unreachable.
+      if ! bird_state=$(get_bird_state); then
+        bird_state=unknown
+        log "WARNING - Cannot read state of BIRD direct protocol $BIRD_PROTOCOL"
+      fi
+
       if check_dns_health; then
         failure_count=0
 
-        if [ "$advertising" = false ]; then
-          success_count=$((success_count + 1))
-          log "Health check passed ($success_count/$SUCCESS_THRESHOLD) - Not yet advertising"
-
-          if [ $success_count -ge $SUCCESS_THRESHOLD ]; then
-            enable_bird_advertisement
-          fi
-        else
+        if [ "$bird_state" = up ]; then
           success_count=0
+        else
+          success_count=$((success_count + 1))
+
+          if [ "$bird_state" = down ] && [ "$success_count" -ge "$SUCCESS_THRESHOLD" ]; then
+            log "HEALTH OK - Enabling BIRD VIP advertisements after $success_count consecutive successes"
+            change_bird_advertisement enable
+          fi
         fi
 
       else
         success_count=0
 
-        if [ "$advertising" = true ]; then
-          failure_count=$((failure_count + 1))
-          log "Health check FAILED ($failure_count/$FAILURE_THRESHOLD) - Still advertising"
-
-          if [ $failure_count -ge $FAILURE_THRESHOLD ]; then
-            disable_bird_advertisement
-          fi
-        else
+        if [ "$bird_state" = down ]; then
           failure_count=0
+        else
+          failure_count=$((failure_count + 1))
+
+          if [ "$bird_state" = up ] && [ "$failure_count" -ge "$FAILURE_THRESHOLD" ]; then
+            log "HEALTH FAILED - Disabling BIRD VIP advertisements after $failure_count consecutive failures"
+            change_bird_advertisement disable
+          fi
         fi
       fi
 
-      sleep $CHECK_INTERVAL
+      sleep "$CHECK_INTERVAL"
     done
   '';
 
@@ -183,14 +176,12 @@ in
         "bird.service"
         "dnsdist.service"
       ];
+      # Keep monitoring local DNS across restarts of BIRD and networkd.
       wants = [
         "network-online.target"
-        "bird.service"
-        "dnsdist.service"
-      ];
-      requires = [
         "systemd-networkd.service"
         "bird.service"
+        "dnsdist.service"
       ];
       wantedBy = [ "multi-user.target" ];
 

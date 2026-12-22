@@ -64,8 +64,8 @@ newServer({
 newServer({
     address = "127.0.53.20:53",
     pool = "blocky",
-    udpTimeout = 6,
-    tcpRecvTimeout = 6,
+    udpTimeout = 7,
+    tcpRecvTimeout = 7,
     reconnectOnUp = true,
     healthCheckMode = "lazy",
     checkInterval = 5,
@@ -82,8 +82,10 @@ newServer({
     lazyHealthCheckMinSampleCount = 10,
     useClientSubnet = true
 })
--- Blocky will be given requester IP
+-- Pass the actual client address to Blocky, replacing any client-supplied ECS.
 setECSSourcePrefixV4(32)
+setECSSourcePrefixV6(128)
+setECSOverride(true)
 
 -- Local recursion for clients exempt from Blocky filtering.
 newServer({
@@ -101,25 +103,7 @@ newServer({
     mustResolve = true
 })
 
--- Keep filtered and unfiltered answers in separate caches. Blocky's cache is
--- ECS-aware because Blocky uses the client address for attribution and policy.
-blockyCache = newPacketCache(1000000, {
-    maxTTL = 86400,
-    minTTL = 0,
-    temporaryFailureTTL = 60,
-    staleTTL = 60,
-    dontAge = false,
-    parseECS = true
-})
-recursiveCache = newPacketCache(1000000, {
-    maxTTL = 86400,
-    minTTL = 0,
-    temporaryFailureTTL = 60,
-    staleTTL = 60,
-    dontAge = false
-})
-getPool("blocky"):setCache(blockyCache)
-getPool("recursive"):setCache(recursiveCache)
+-- Leave recursive caching to Knot so every filtered query reaches Blocky.
 
 -- addAction(AllRule(), LogAction("", false, false, true, false, false))
 -- addResponseAction(AllRule(), LogResponseAction("", false, true, false, false))
@@ -148,9 +132,7 @@ addAction(
 -- Guest and Roon bypass the private application zones.
 addAction({"192.168.2.0/24", "10.1.4.0/24"}, PoolAction("recursive"))
 
--- addAction('plex.cbannister.xyz', SpoofAction('10.45.0.20'))
-
--- this will send this domain to the bind server
+-- Authoritative zones, including the cluster's split-horizon records.
 addAction('unifi', PoolAction('bind'))
 addAction(@KUBERNETES_DOMAINS@, PoolAction('k8s'))
 addAction('cbannister.casa', PoolAction('bind'))

@@ -54,6 +54,8 @@ in
         protocol bgp dnsvip_bgp {
           local as ${toString cfg.bgpLocalAs};
           neighbor ${cfg.bgpPeerIp} as ${toString cfg.bgpPeerAs};
+          hold time 15;
+          keepalive time 5;
 
           ipv4 {
             import none;

@@ -23,18 +23,23 @@ in
       settings = {
         ports = {
           dns = "127.0.53.20:53";
-          http = 4000;
+          http = "127.0.0.1:4000";
         };
 
         upstreams = {
           groups.default = [ "tcp+udp:${resolverAddress}:53" ];
           # Start filtering even if the startup probe cannot reach public DNS.
           init.strategy = "fast";
-          # Cold cache misses can require several authoritative lookups.
-          timeout = "5s";
+          # Leave time for Knot to retry authorities and serve stale data.
+          timeout = "6s";
         };
 
-        ecs.useAsClient = true;
+        # Knot owns DNS response caching. Blocky's list cache is independent.
+        caching.maxTime = "-1s";
+        ecs = {
+          useAsClient = true;
+          forward = false;
+        };
 
         log = {
           level = "info";
@@ -60,10 +65,15 @@ in
         };
 
         blocking = {
+          blockTTL = "60s";
           loading = {
             concurrency = 10;
             strategy = "fast";
-            downloads.timeout = "4m";
+            downloads = {
+              timeout = "4m";
+              # Fast startup loads the local lists and any cached downloads before serving.
+              cachePath = "/var/cache/blocky/lists";
+            };
           };
 
           denylists = {
@@ -109,6 +119,8 @@ in
       startLimitIntervalSec = mkForce 60;
       startLimitBurst = mkForce 5;
       serviceConfig = {
+        CacheDirectory = "blocky";
+        CacheDirectoryMode = "0700";
         PrivateIPC = true;
         ProtectProc = "invisible";
         RestrictSUIDSGID = true;

@@ -2,9 +2,23 @@
 
 let
   writeReceiver = pkgs.writeText "dns-test-remote-write.py" ''
-    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from pathlib import Path
+    from time import sleep
 
     class Receiver(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != "/ads.txt":
+                self.send_error(404)
+                return
+            # Simulate a slow download while the local health record must work.
+            Path("/run/list-requested").touch()
+            while not Path("/run/list-ready").exists():
+                sleep(0.2)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"downloaded-ad.invalid\n")
+
         def do_POST(self):
             if self.path != "/api/v1/write" or self.headers.get("Authorization"):
                 self.send_error(403)
@@ -16,7 +30,7 @@ let
             self.send_response(204)
             self.end_headers()
 
-    HTTPServer(("0.0.0.0", 8480), Receiver).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", 8480), Receiver).serve_forever()
   '';
   signedZone = pkgs.runCommand "dns-vip-test-zone" { nativeBuildInputs = [ pkgs.bind ]; } ''
     mkdir -p "$out"
@@ -28,6 +42,10 @@ let
     ns IN A 192.0.2.54
     valid IN A 192.0.2.80
     bogus IN A 192.0.2.81
+    stale 5 IN A 192.0.2.84
+    attribution IN A 192.0.2.83
+    private IN A 10.45.0.11
+    private IN AAAA fd74:f571:d3bd:20::20
     EOF
     key=$(dnssec-keygen -a ECDSAP256SHA256 -f KSK "$origin")
     dnssec-signzone -S -z -n 1 -o "$origin" -s 20200101000000 -e 20400101000000 -f signed zone
@@ -60,6 +78,14 @@ pkgs.testers.runNixOSTest {
           {
             address = "10.254.53.0";
             prefixLength = 31;
+          }
+        ];
+        # The client VM also stands in for the cluster's authoritative BIND.
+        networking.interfaces.eth1.ipv4.routes = [
+          {
+            address = "10.45.0.55";
+            prefixLength = 32;
+            via = "10.254.53.1";
           }
         ];
 
@@ -100,12 +126,12 @@ pkgs.testers.runNixOSTest {
           successThreshold = 2;
         };
 
-        # Keep the filtering health check while making the VM independent of
-        # external blocklist downloads.
+        # Mix a local health record and a slow HTTP source as in production.
         services.blocky.settings.blocking = {
           denylists = {
             ads = lib.mkForce [
               (pkgs.writeText "dns-vip-test-denylist" "blocky-healthcheck.invalid\n")
+              "http://10.254.53.1:8480/ads.txt"
             ];
             fakenews = lib.mkForce [ ];
             gambling = lib.mkForce [ ];
@@ -162,6 +188,7 @@ pkgs.testers.runNixOSTest {
                 @ IN NS ns
                 ns IN A 10.45.0.55
                 silo IN A 10.45.0.11
+                plex IN CNAME silo
               '';
             };
             "resolver-test.example.net" = {
@@ -217,13 +244,34 @@ pkgs.testers.runNixOSTest {
         for tcp in [False, True]:
             client.wait_until_succeeds(f"test \"$({query(address, tcp)})\" = 10.254.254.1")
 
-    with subtest("Initial VIP remains usable"):
+    with subtest("Local filtering works before a remote list is available"):
+        client.wait_for_unit("test-remote-write.service")
+        client.wait_for_open_port(8480)
+        # The first attempt at boot may predate the client's network.
+        dns.succeed("systemctl restart blocky.service")
+        client.wait_for_file("/run/list-requested")
+        dns.wait_until_succeeds("test \"$(dig @127.0.53.20 blocky-healthcheck.invalid A +short)\" = 0.0.0.0", timeout=20)
+        check_vip("192.0.2.53")
+        client.succeed("touch /run/list-ready")
+        cached_ad = "test \"$(dig @127.0.53.20 downloaded-ad.invalid A +short)\" = 0.0.0.0"
+        dns.wait_until_succeeds(cached_ad)
+        client.succeed("rm /run/list-ready /run/list-requested")
+        dns.succeed("systemctl restart blocky.service")
+        client.wait_for_file("/run/list-requested")
+        dns.wait_until_succeeds(cached_ad, timeout=20)
+        client.succeed("touch /run/list-ready")
         check_vip("192.0.2.53")
 
     with subtest("AV reaches the cluster DNS view through the resolver VIP"):
-        dns.succeed("ip route add 10.45.0.55/32 via 10.254.53.1")
         dns.succeed("ip addr add 10.1.3.16/32 dev lo")
         dns.wait_until_succeeds("dig -b 10.1.3.16 @192.0.2.53 silo.cbannister.xyz A +short +tries=1 +time=2 | grep -Fx 10.45.0.11")
+
+    with subtest("The monitor reconciles BIRD state after a manual withdrawal and daemon restart"):
+        dns.succeed("birdc disable dnsvip_direct")
+        dns.wait_until_succeeds("birdc show protocols dnsvip_direct | grep -w up")
+        dns.succeed("systemctl restart bird.service")
+        dns.wait_for_unit("dns-healthcheck.service")
+        check_vip("192.0.2.53")
 
     with subtest("The hardened health check runs without root and metrics remain accessible"):
         dns.succeed(
@@ -233,6 +281,8 @@ pkgs.testers.runNixOSTest {
         client.wait_until_succeeds("${pkgs.curl}/bin/curl --interface 10.254.53.1 --fail --silent http://10.254.53.0:5383/metrics >/dev/null")
         for port in [4000, 9598]:
             dns.wait_until_succeeds("${pkgs.curl}/bin/curl --fail --silent http://127.0.0.1:" + str(port) + "/metrics >/dev/null")
+
+        client.fail("${pkgs.curl}/bin/curl --connect-timeout 2 --silent http://10.254.53.0:4000/metrics")
 
     with subtest("Node-local vmagent scrapes all DNS node exporters and writes without credentials"):
         dns.wait_for_unit("vmagent.service")
@@ -265,6 +315,29 @@ pkgs.testers.runNixOSTest {
             "dig @10.254.53.0 valid.resolver-test.example.net A +tries=1 +time=1 | grep 'status: REFUSED'"
         )
 
+    with subtest("Blocky sees every filtered query with the actual client address"):
+        dns.succeed("ip -6 addr add fd74:f571:d3bd:20::50/128 dev lo nodad")
+        for source, vip in [("10.1.2.50", "192.0.2.53"), ("fd74:f571:d3bd:20::50", "fd74:f571:d3bd:53::53")]:
+            dig = f"dig -b {source} @{vip} +tries=1 +time=3 +subnet=10.1.2.99/32"
+            dns.succeed(f"{dig} blocky-healthcheck.invalid A +noall +answer | grep -E '[[:space:]]60[[:space:]]+IN[[:space:]]+A[[:space:]]+0[.]0[.]0[.]0$'")
+            for _ in range(2):
+                dns.succeed(f"test \"$({dig} attribution.resolver-test.example.net A +short)\" = 192.0.2.83")
+            dns.wait_until_succeeds(
+                "journalctl -u blocky.service -o cat | "
+                "grep -F '\"question_name\":\"attribution.resolver-test.example.net.\"' | "
+                f"grep -F '\"client_ip\":\"{source}\"' | grep -Fc '\"response_type\":\"RESOLVED\"' | grep -x 2",
+                timeout=10,
+            )
+
+    with subtest("Knot rejects private Internet answers while cluster split DNS still works"):
+        for rrtype in ["A", "AAAA"]:
+            dns.succeed(f"dig @127.0.53.30 private.resolver-test.example.net {rrtype} +tries=1 +time=3 | grep 'status: REFUSED'")
+        for machine, source in [(client, ""), (dns, "-b 10.1.2.50")]:
+            machine.wait_until_succeeds(
+                f"dig {source} @192.0.2.53 plex.cbannister.xyz A +short +tries=1 +time=3 | grep -Fx 10.45.0.11",
+                timeout=75,
+            )
+
     with subtest("Resolver egress cannot reach a LAN authority"):
         dns.succeed(
             "test \"$(dig @10.254.53.1 blocked.lan-referral.example.net A +short +tries=1 +time=2)\" = 10.254.53.1"
@@ -275,9 +348,12 @@ pkgs.testers.runNixOSTest {
         dns.succeed("nft list chain inet knot-resolver output | grep -E 'counter packets [1-9][0-9]*'")
 
     with subtest("Loss of the resolver withdraws the VIP and the cache survives restart"):
+        dns.succeed("test \"$(dig @127.0.53.30 stale.resolver-test.example.net A +short +tries=1 +time=3)\" = 192.0.2.84")
         dns.succeed("systemctl stop knot-resolver.service")
         client.wait_until_succeeds("test -z \"$(ip -4 route show 192.0.2.53/32)\"")
         client.succeed("systemctl stop bind.service")
+        # Simulate a silent authority outage instead of an immediate ICMP port unreachable.
+        dns.succeed("nft add rule inet knot-resolver output ip daddr 192.0.2.54 drop")
         dns.succeed("systemctl start knot-resolver.service")
         dns.succeed(
             "test \"$(dig @127.0.53.30 valid.resolver-test.example.net A +short +tries=1 +time=2)\" = 192.0.2.80"
@@ -291,18 +367,27 @@ pkgs.testers.runNixOSTest {
             "test \"$(dig @192.0.2.53 -x 10.1.254.10 +short +tries=1 +time=2)\" = pikvm.cbannister.casa."
         )
 
+    with subtest("Expired answers survive an authority outage within the filtered and unfiltered timeouts"):
+        # The test authority is offline. Wait past the 5-second TTL even on a fast restart.
+        dns.succeed("sleep 6")
+        for machine, source in [(dns, "-b 10.1.2.50"), (client, "")]:
+            machine.succeed(f"test \"$(dig {source} @192.0.2.53 stale.resolver-test.example.net A +short +tries=1 +time=7)\" = 192.0.2.84")
+
+
     with subtest("Adding a VIP serves both addresses"):
         dns.succeed(f"{booted_system}/specialisation/overlap/bin/switch-to-configuration test")
         check_vip("192.0.2.53")
         check_vip("198.51.100.53")
 
-    with subtest("Node failure withdraws every VIP and recovery restores them"):
-        dns.succeed("systemctl stop bind.service")
-        for address in ["192.0.2.53", "198.51.100.53"]:
-            client.wait_until_succeeds(f"test -z \"$(ip -4 route show {address}/32)\"")
-        dns.succeed("systemctl start bind.service dnsdist.service")
-        check_vip("192.0.2.53")
-        check_vip("198.51.100.53")
+    for backend in ["bind", "blocky"]:
+        with subtest(f"Stopping {backend} withdraws both VIPs and recovery needs no frontend restart"):
+            dns.succeed(f"systemctl stop {backend}.service")
+            for address in ["192.0.2.53", "198.51.100.53"]:
+                client.wait_until_succeeds(f"test -z \"$(ip -4 route show {address}/32)\"")
+            dns.succeed("systemctl is-active dnsdist.service")
+            dns.succeed(f"systemctl start {backend}.service")
+            check_vip("192.0.2.53")
+            check_vip("198.51.100.53")
 
     with subtest("Restarting the frontend preserves both listeners"):
         dns.succeed("systemctl restart dnsdist.service")
