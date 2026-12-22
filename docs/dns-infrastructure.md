@@ -73,6 +73,11 @@ assignment, DNS listener, and BGP announcement after deployment.
 - **dns3**: `10.254.53.4/31` (Brocade peer: `10.254.53.5`)
 - Each DNS NIC uses its own `/31` point-to-point link carved from `10.254.53.0/24` for direct eBGP peering.
 
+All three DNS nodes use Chrony with the gateway (`10.5.0.10`) as the preferred
+and trusted time source. Beefchunk (`10.1.254.1`) is used only when the gateway
+is unavailable or otherwise unselectable. Trusting the gateway also resolves
+disagreement between the two time sources without requiring a third source.
+
 ### 3. DNSdist (Frontend Load Balancer)
 - Listens on every configured IPv4 VIP on UDP and TCP port 53, plus the local IPv6 VIP
 - Health check listener: `127.0.0.1:5380` (for node health monitoring)
