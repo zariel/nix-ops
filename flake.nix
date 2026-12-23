@@ -7,10 +7,19 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    treefmt-nix = {
+      url = "github:numtide/treefmt-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    { nixpkgs, deploy-rs, ... }:
+    {
+      nixpkgs,
+      deploy-rs,
+      treefmt-nix,
+      ...
+    }:
     let
       forAllSystems = nixpkgs.lib.genAttrs [
         "x86_64-linux"
@@ -18,6 +27,11 @@
       ];
     in
     {
+      formatter = forAllSystems (
+        system:
+        (treefmt-nix.lib.evalModule nixpkgs.legacyPackages.${system} ./treefmt.nix).config.build.wrapper
+      );
+
       devShells = forAllSystems (system: {
         default =
           let
