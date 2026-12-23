@@ -1,10 +1,6 @@
 # Migrated from the running gateway. Each entry is [ MAC IPv4 ]; scoped by subnet.
 {
   guest = {
-    chris-ably-laptop-eth = [
-      "64:4b:f0:37:f6:78"
-      "192.168.2.11"
-    ];
     chris-ably-laptop-wifi = [
       "f8:4d:89:6c:71:db"
       "192.168.2.12"
@@ -129,10 +125,6 @@
       "bc:24:11:92:32:57"
       "10.1.1.20"
     ];
-    nas = [
-      "b8:59:9f:cf:ff:b3"
-      "10.1.1.40"
-    ];
     pbj-ipmi = [
       "ac:1f:6b:e5:bb:5e"
       "10.1.1.30"
@@ -140,10 +132,6 @@
     pbs = [
       "c4:65:16:19:a0:94"
       "10.1.1.32"
-    ];
-    postgres = [
-      "52:f0:87:82:1f:2c"
-      "10.1.1.41"
     ];
     pve = [
       "ac:1f:6b:e5:be:42"

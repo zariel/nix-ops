@@ -12,7 +12,7 @@ zone = sys.argv[1]
 prefix, reserved_mac, reserved_ip, ntp, domain = {
     "servers": ("10.1.1", "ac:1f:6b:e5:be:42", "10.1.1.31", True, True),
     "trusted": ("10.1.2", "48:b0:2d:2b:14:03", "10.1.2.50", True, True),
-    "guest": ("192.168.2", "64:4b:f0:37:f6:78", "192.168.2.11", False, False),
+    "guest": ("192.168.2", "f8:4d:89:6c:71:db", "192.168.2.12", False, False),
     "automation": ("10.1.50", "04:83:08:1e:5b:98", "10.1.50.19", True, True),
     "untrusted": ("10.1.31", "e8:16:56:1f:4e:22", "10.1.31.10", True, True),
     "av": ("10.1.3", "48:b0:2d:2b:14:03", "10.1.3.16", False, True),
