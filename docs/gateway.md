@@ -563,7 +563,9 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   `10.254.253.53`, exempting both IPv4 DNS VIPs. IPv6 DNS interception is removed.
   Trusted and AV WAN policy blocks TCP and UDP port 853 for both families.
   The management NTP redirect matches
-  `bond0.100`, correcting the old `bond0` match.
+  `bond0.100`, correcting the old `bond0` match. NTP interception exempts the
+  gateway's `10.5.0.10` and Beefchunk's `10.1.254.1`; only Servers and the
+  Trusted LAN may reach the latter through transit.
 - IPv6 from transit reaches the router only as ICMPv6; transit carries no IPv6
   routing or services. The obsolete container zone and
   its permissions for retired gateway applications are removed.
