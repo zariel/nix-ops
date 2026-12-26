@@ -28,6 +28,7 @@ in
     ./hardware-configuration.nix
     ./disk-config.nix
     ./fans.nix
+    ./lavd.nix
     ./local-ai.nix
     ./network.nix
   ];
