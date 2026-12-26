@@ -1,5 +1,36 @@
-{ lib, pkgs, ... }:
+{ pkgs, ... }:
 let
+  toml = pkgs.formats.toml { };
+  solar = {
+    transition_mode = "geo";
+    latitude = 51.5;
+    longitude = -0.1;
+    day_temp = 6500;
+    day_gamma = 100;
+  };
+
+  evening = "21:30";
+  night = "23:00";
+  # Both solar profiles are at full daylight at noon, so switching back then
+  # preserves the night profile through sunrise without a visible change.
+  reset = "12:00";
+  schedule = pkgs.writeShellScript "sunsetr-schedule" ''
+    now=$(${pkgs.coreutils}/bin/date +%H:%M)
+    if [[ $now < ${reset} || $now > ${night} || $now == ${night} ]]; then
+      preset=night
+    elif [[ $now < ${evening} ]]; then
+      preset=default
+    else
+      preset=evening
+    fi
+
+    # Reapplying the active preset toggles it off in a running Sunsetr.
+    if [[ $1 == reload && $(${pkgs.sunsetr}/bin/sunsetr preset active) == "$preset" ]]; then
+      exit 0
+    fi
+    exec ${pkgs.sunsetr}/bin/sunsetr preset "$preset"
+  '';
+
   nightLight = pkgs.writeShellApplication {
     name = "night-light";
     runtimeInputs = [
@@ -9,19 +40,19 @@ let
     text = ''
       case "''${1:-status}" in
         toggle)
-          if systemctl --user is-active --quiet wlsunset.service; then
-            systemctl --user stop wlsunset.service
+          if systemctl --user is-active --quiet sunsetr.service; then
+            systemctl --user stop sunsetr.service
           else
-            systemctl --user start wlsunset.service
+            systemctl --user start sunsetr.service
           fi
           ;;
         status)
-          state="$(systemctl --user is-active wlsunset.service || true)"
+          state="$(systemctl --user is-active sunsetr.service || true)"
           case "$state" in
             active)
               icon=""
               class="enabled"
-              tooltip="Night light: automatic (London sunrise/sunset)"
+              tooltip="Night light: London sunrise/sunset, evening at ${evening}, night at ${night}"
               ;;
             failed)
               icon=""
@@ -48,28 +79,68 @@ let
   };
 in
 {
-  home.packages = [ nightLight ];
+  home.packages = [
+    nightLight
+    pkgs.sunsetr
+  ];
 
-  services.wlsunset = {
-    enable = true;
-    # Use London as the solar location for the Europe/London timezone.
-    latitude = 51.5;
-    longitude = -0.1;
-    temperature = {
-      day = 6500;
-      night = 4000;
+  xdg.configFile = {
+    "sunsetr/sunsetr.toml".source = toml.generate "sunsetr.toml" (
+      solar
+      // {
+        night_temp = 3800;
+        night_gamma = 95;
+      }
+    );
+    "sunsetr/presets/evening/sunsetr.toml".source = toml.generate "evening.toml" {
+      transition_mode = "static";
+      static_temp = 2700;
+      static_gamma = 80;
     };
+    "sunsetr/presets/night/sunsetr.toml".source = toml.generate "night.toml" (
+      solar
+      // {
+        night_temp = 1900;
+        night_gamma = 70;
+      }
+    );
   };
 
-  systemd.user.services.wlsunset = {
-    Unit.ConditionEnvironment = lib.mkForce [
-      "WAYLAND_DISPLAY"
-      "XDG_CURRENT_DESKTOP=niri"
-    ];
-    Service = {
-      Restart = "on-failure";
-      RestartSec = 2;
+  systemd.user.services.sunsetr = {
+    Unit = {
+      Description = "Night light";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" ];
+      ConditionEnvironment = [
+        "WAYLAND_DISPLAY"
+        "XDG_CURRENT_DESKTOP=niri"
+      ];
     };
+    Service = {
+      ExecStart = "${schedule} start";
+      ExecReload = "${schedule} reload";
+      Restart = "on-failure";
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
+  };
+
+  systemd.user.timers.sunsetr-schedule = {
+    Unit.PartOf = [ "graphical-session.target" ];
+    Timer = {
+      OnCalendar = [
+        reset
+        evening
+        night
+      ];
+      AccuracySec = "1s";
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
+  };
+
+  systemd.user.services.sunsetr-schedule.Service = {
+    Type = "oneshot";
+    # Respect the manual toggle when a scheduled transition fires.
+    ExecStart = "${pkgs.systemd}/bin/systemctl --user try-reload-or-restart sunsetr.service";
   };
 
   programs.waybar.settings.mainBar."custom/night-light" = {
