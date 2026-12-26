@@ -435,6 +435,7 @@ in
         # LIBVA_DRIVER_NAME = "radeonsi";
         VKD3D_CONFIG = "descriptor_heap";
         PROTON_ENABLE_WAYLAND = 1;
+        FOSSILIZE_DISABLE_RATE_LIMITER = 1;
       };
     };
     protontricks.enable = true;
