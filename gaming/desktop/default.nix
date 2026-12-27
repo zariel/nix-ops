@@ -1,0 +1,112 @@
+{ lib, pkgs, ... }:
+let
+  wakeDisplays = pkgs.callPackage ./wake-displays.nix { };
+in
+{
+  services.xserver = {
+    enable = true;
+    videoDrivers = [ "amdgpu" ];
+    # X11 VRR fallback configuration (Wayland has native VRR support)
+    deviceSection = ''
+      Option "VariableRefresh" "true"
+      Option "TearFree" "false"
+    '';
+  };
+
+  # Default normal interactive logins to Niri managed by UWSM.
+  services.displayManager.defaultSession = "niri-uwsm";
+  services.displayManager.sddm = {
+    enable = true;
+    wayland = {
+      enable = true;
+      # Work around the invisible greeter cursor with Weston (SDDM #2214).
+      compositor = "kwin";
+    };
+    settings.General.GreeterEnvironment = "QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_SCALE_FACTOR=1.25";
+  };
+
+  # A greeter started without a monitor can stay grey after the KVM returns.
+  # Wait in the Type=simple main process so graphical.target can still start.
+  systemd.services.display-manager.script = lib.mkBefore ''
+    ${wakeDisplays}/bin/wake-displays --wait-for-display
+  '';
+
+  services.gnome.gnome-keyring.enable = true;
+  catppuccin = {
+    autoEnable = true;
+    enable = true;
+    flavor = "mocha";
+    accent = "mauve";
+    plymouth.enable = true;
+    sddm = {
+      enable = true;
+      font = "JetBrainsMono Nerd Font";
+    };
+    tty.enable = true;
+  };
+  programs.niri.enable = true;
+  programs.uwsm = {
+    enable = true;
+    waylandCompositors.niri = {
+      prettyName = "Niri";
+      comment = "Niri compositor managed by UWSM";
+      binPath = "${pkgs.niri}/bin/niri-session";
+    };
+  };
+  # Shells skip home-manager's session variables while this guard is set, so
+  # exporting it into the session would keep login-time values in every new
+  # terminal after a switch.
+  environment.sessionVariables.UWSM_NEVER_EXPORT_VARNAMES = "__HM_SESS_VARS_SOURCED";
+  programs.xwayland.enable = true;
+
+  environment.etc."xdg/menus/niri-session-applications.menu".source =
+    "${pkgs.lxmenu-data}/etc/xdg/menus/lxde-applications.menu";
+
+  # Configure keymap in X11
+  services.xserver.xkb = {
+    layout = lib.mkForce "gb";
+    variant = "";
+    model = "pc105";
+  };
+
+  # Configure console keymap
+  console.keyMap = lib.mkForce "uk";
+
+  services.kmscon = {
+    enable = true;
+    useXkbConfig = true;
+    config = {
+      font-name = "JetBrainsMono Nerd Font";
+      font-size = 24;
+      sb-size = 10000;
+    };
+  };
+
+  security.pam.services.hyprlock = { };
+
+  # Enable sound with pipewire.
+  services.pulseaudio.enable = false;
+  security.rtkit.enable = true;
+  services.pipewire = {
+    enable = true;
+    alsa.enable = true;
+    alsa.support32Bit = true;
+    pulse.enable = true;
+    # If you want to use JACK applications, uncomment this
+    #jack.enable = true;
+
+    # use the example session manager (no others are packaged yet so this is enabled by default,
+    # no need to redefine it in your config for now)
+    #media-session.enable = true;
+  };
+
+  programs.firefox = {
+    enable = true;
+    policies.HardwareAcceleration = true;
+  };
+
+  fonts.packages = with pkgs; [
+    font-awesome
+    nerd-fonts.jetbrains-mono
+  ];
+}

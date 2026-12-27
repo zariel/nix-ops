@@ -1,9 +1,9 @@
 {
   pkgs,
+  katl,
   codex-cli-nix,
   janestreet-agent-skills,
-  katl,
-  llm-agents,
+  llmAgentPackages,
   config,
   lib,
   osConfig,
@@ -12,91 +12,20 @@
 let
   home = config.home.homeDirectory;
 
-  llmAgentPackages = llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
-
-  beadsPackage = llmAgentPackages.beads;
-
   # Instructions and skills shared by the coding agents.
   agentConfig = {
     skills = {
-      draft-commit = ./apps/codex/skills/draft-commit.md;
-      solution-design = ./apps/codex/skills/solution-design.md;
-      test-design = ./apps/codex/skills/test-design.md;
+      draft-commit = ./codex/skills/draft-commit.md;
+      solution-design = ./codex/skills/solution-design.md;
+      test-design = ./codex/skills/test-design.md;
       socratic-tutor = "${janestreet-agent-skills}/socratic-tutor";
-      technical-doc-writer = ./apps/codex/skills/technical-doc-writer;
+      technical-doc-writer = ./codex/skills/technical-doc-writer;
     };
-    context = builtins.readFile ./apps/codex/context.md;
-  };
-
-  formatCommitMessage = pkgs.callPackage ../pkgs/format-commit-message.nix { };
-
-  bd = pkgs.writeShellApplication {
-    name = "bd";
-
-    runtimeInputs = [
-      pkgs.systemd
-    ];
-
-    text = ''
-      exec systemd-run \
-        --user \
-        --scope \
-        --quiet \
-        --collect \
-        --property=MemoryHigh=2G \
-        --property=MemoryMax=4G \
-        --property=MemorySwapMax=1G \
-        ${pkgs.lib.getExe' beadsPackage "bd"} "$@"
-    '';
-  };
-
-  # katl-dev-run (from programs.katl-dev.runner) runs Claude in a delegated
-  # katl-dev.slice scope with the cgroupfs Podman manager, so VM worlds and
-  # containers are accounted to the development slice.
-  claudeDev = pkgs.writeShellApplication {
-    name = "claude-dev";
-
-    text = ''
-      exec katl-dev-run ${pkgs.lib.getExe config.programs.claude-code.package} "$@"
-    '';
+    context = builtins.readFile ./codex/context.md;
   };
 in
 {
-  imports = [
-    ./appearance.nix
-    ./default-apps.nix
-    ./desktop-shell.nix
-    ./gaming.nix
-    ./night-light.nix
-    ./niri-session.nix
-    katl.homeManagerModules.katl-dev
-  ];
-
-  home.sessionPath = [ "${home}/.local/bin" ];
-
-  home.packages = with pkgs; [
-    p7zip
-    unzip
-    wget
-    unrar
-    deploy-rs
-    obsidian
-    mpv
-    bubblewrap
-    rustup
-    kubectl
-    mkbrr
-    bd
-    claudeDev
-    formatCommitMessage
-    gcc
-    glow
-    nodejs-slim # Runtime for the Codex plugin's Claude Code hooks and commands.
-  ];
-
-  home.shellAliases = {
-    k = "kubectl";
-  };
+  imports = [ katl.homeManagerModules.katl-dev ];
 
   programs.katl-dev = {
     enable = true;
@@ -113,31 +42,17 @@ in
     "GH_CONFIG_DIR=${home}/.local/state/katl-dev/gh-agents"
   ];
 
-  # Home Manager's default sd-switch restarts changed user units during
-  # activation. In a UWSM session, those units are tied to graphical-session.target,
-  # so restarting them can complete UWSM's bind-PID unit and end the compositor.
-  systemd.user.startServices = "suggest";
-
-  programs.ssh = {
-    enable = true;
-    enableDefaultConfig = false;
-
-    settings."*" = {
-      IdentityAgent = "${home}/.1password/agent.sock";
-    };
-  };
-
   programs.claude-code = {
     enable = true;
     package = llmAgentPackages.claude-code;
-    context = agentConfig.context + builtins.readFile ./apps/claude-code/delegation.md;
-    agentsDir = ./apps/claude-code/agents;
+    context = agentConfig.context + builtins.readFile ./claude-code/delegation.md;
+    agentsDir = ./claude-code/agents;
     skills = {
       inherit (agentConfig.skills) socratic-tutor solution-design test-design;
-      codex-jobs = ./apps/claude-code/skills/codex-jobs.md;
-      debugging = ./apps/claude-code/skills/debugging.md;
+      codex-jobs = ./claude-code/skills/codex-jobs.md;
+      debugging = ./claude-code/skills/debugging.md;
     };
-    mcpServers = (import ../mcp-servers.nix { inherit lib pkgs; }).claude-code;
+    mcpServers = (import ./mcp-servers.nix { inherit lib pkgs; }).claude-code;
     # Merge into the existing settings so changes made through /config persist.
     mutableSettings = true;
     settings = {
@@ -202,11 +117,4 @@ in
         ${pkgs.systemd}/bin/systemctl --user try-restart codex-app-server.service
     fi
   '';
-
-  programs.gh = {
-    enable = true;
-    gitCredentialHelper.enable = true;
-  };
-
-  programs.nh.osFlake = "${home}/infra/nix-ops/gaming#nixosConfigurations.gaming";
 }

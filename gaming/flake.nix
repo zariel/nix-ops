@@ -85,13 +85,13 @@
                 useUserPackages = true;
                 users.chris.imports = [
                   ../homes/chris
-                  ./home
+                  ./home.nix
                   catppuccin.homeModules.catppuccin
                 ];
                 extraSpecialArgs = {
+                  llmAgentPackages = llm-agents.packages.${system};
                   inherit
                     codex-cli-nix
-                    llm-agents
                     janestreet-agent-skills
                     katl
                     ;

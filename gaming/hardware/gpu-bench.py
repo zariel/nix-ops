@@ -1,6 +1,6 @@
 """Screen the gaming RX 9070 XT. Run as the desktop user with noninteractive sudo.
 
-nix shell nixpkgs#python3 nixpkgs#vkmark nixpkgs#memtest_vulkan nixpkgs#glmark2 -c python3 gaming/gpu-bench.py stock uv40 stock
+nix shell nixpkgs#python3 nixpkgs#vkmark nixpkgs#memtest_vulkan nixpkgs#glmark2 -c python3 gaming/hardware/gpu-bench.py stock uv40 stock
 The default 4K Vulkan scene composites windows. The blur scene can trip the temperature guard.
 Add --vram quick for the initial five-second report, --vram full for the standard
 five-minute check of an 8 GiB allocation. Use --terrain for 4K offscreen OpenGL.
