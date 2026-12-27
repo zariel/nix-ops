@@ -38,31 +38,33 @@ in
     gopls
   ];
 
-  programs.anomalyMods = {
-    enable = false;
-    baseDir = "${config.home.homeDirectory}/games/anomaly";
-    versions."v1.5.3" = [
-      { name = "gamma"; }
-    ];
-  };
+  programs = {
+    anomalyMods = {
+      enable = false;
+      baseDir = "${config.home.homeDirectory}/games/anomaly";
+      versions."v1.5.3" = [
+        { name = "gamma"; }
+      ];
+    };
 
-  programs.lutris = {
-    enable = true;
-    steamPackage = osConfig.programs.steam.package;
-    winePackages = with pkgs; [
-      wineWow64Packages.full
-    ];
-    protonPackages = with pkgs; [
-      proton-ge-bin
-      protonGeBin10
-    ];
-    extraPackages = with pkgs; [
-      mangohud
-      winetricks
-      gamescope
-      osConfig.programs.gamemode.package
-      umu-launcher
-      vulkan-tools
-    ];
+    lutris = {
+      enable = true;
+      steamPackage = osConfig.programs.steam.package;
+      winePackages = with pkgs; [
+        wineWow64Packages.full
+      ];
+      protonPackages = with pkgs; [
+        proton-ge-bin
+        protonGeBin10
+      ];
+      extraPackages = with pkgs; [
+        mangohud
+        winetricks
+        gamescope
+        osConfig.programs.gamemode.package
+        umu-launcher
+        vulkan-tools
+      ];
+    };
   };
 }

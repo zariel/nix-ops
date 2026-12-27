@@ -15,9 +15,12 @@ in
     ../network.nix
   ];
 
-  networking.hostName = "gaming-installer";
-  # The installer profile enables NetworkManager; network.nix configures systemd-networkd instead.
-  networking.networkmanager.enable = lib.mkForce false;
+  networking = {
+    hostName = "gaming-installer";
+    # The installer profile enables NetworkManager; network.nix configures systemd-networkd instead.
+    networkmanager.enable = lib.mkForce false;
+  };
+
   console.keyMap = "uk";
   boot.supportedFilesystems.nfs = true;
 
@@ -27,8 +30,11 @@ in
   ];
   users.users.root.openssh.authorizedKeys.keys = import ../../lib/admin-ssh-keys.nix;
 
-  environment.systemPackages = [ scripts.gaming-reinstall ];
-  environment.etc."gaming-reinstall/REINSTALL.md".source = ../REINSTALL.md;
+  environment = {
+    systemPackages = [ scripts.gaming-reinstall ];
+    etc."gaming-reinstall/REINSTALL.md".source = ../REINSTALL.md;
+  };
+
   services.getty.helpLine = lib.mkAfter ''
 
     Gaming reinstall runbook: less /etc/gaming-reinstall/REINSTALL.md

@@ -27,82 +27,86 @@ in
 {
   imports = [ katl.homeManagerModules.katl-dev ];
 
-  programs.katl-dev = {
-    enable = true;
-    watcher = {
+  programs = {
+    katl-dev = {
       enable = true;
-      notify = false;
-    };
-    runner.enable = true;
-  };
-
-  # The watcher reads GitHub as the agents do, with the agents' fine-grained
-  # token rather than the maintainer's own credential.
-  systemd.user.services.katl-queue-watch.Service.Environment = [
-    "GH_CONFIG_DIR=${home}/.local/state/katl-dev/gh-agents"
-  ];
-
-  programs.claude-code = {
-    enable = true;
-    package = llmAgentPackages.claude-code;
-    context = agentConfig.context + builtins.readFile ./claude-code/delegation.md;
-    agentsDir = ./claude-code/agents;
-    skills = {
-      inherit (agentConfig.skills) socratic-tutor solution-design test-design;
-      codex-jobs = ./claude-code/skills/codex-jobs.md;
-      debugging = ./claude-code/skills/debugging.md;
-    };
-    mcpServers = (import ./mcp-servers.nix { inherit lib pkgs; }).claude-code;
-    # Merge into the existing settings so changes made through /config persist.
-    mutableSettings = true;
-    settings = {
-      extraKnownMarketplaces.openai-codex.source = {
-        source = "github";
-        repo = "openai/codex-plugin-cc";
+      watcher = {
+        enable = true;
+        notify = false;
       };
-      enabledPlugins."codex@openai-codex" = true;
-      effortLevel = "high";
-      permissions = {
-        defaultMode = "auto";
-        allow = [ "Bash(git worktree remove:*)" ];
-        # --force discards uncommitted changes in the worktree.
-        ask = [ "Bash(git worktree remove --force:*)" ];
+      runner.enable = true;
+    };
+
+    claude-code = {
+      enable = true;
+      package = llmAgentPackages.claude-code;
+      context = agentConfig.context + builtins.readFile ./claude-code/delegation.md;
+      agentsDir = ./claude-code/agents;
+      skills = {
+        inherit (agentConfig.skills) socratic-tutor solution-design test-design;
+        codex-jobs = ./claude-code/skills/codex-jobs.md;
+        debugging = ./claude-code/skills/debugging.md;
       };
-      spinnerTipsEnabled = false;
-      attribution = {
-        commit = "";
-        pr = "";
-        sessionUrl = false;
+      mcpServers = (import ./mcp-servers.nix { inherit lib pkgs; }).claude-code;
+      # Merge into the existing settings so changes made through /config persist.
+      mutableSettings = true;
+      settings = {
+        extraKnownMarketplaces.openai-codex.source = {
+          source = "github";
+          repo = "openai/codex-plugin-cc";
+        };
+        enabledPlugins."codex@openai-codex" = true;
+        effortLevel = "high";
+        permissions = {
+          defaultMode = "auto";
+          allow = [ "Bash(git worktree remove:*)" ];
+          # --force discards uncommitted changes in the worktree.
+          ask = [ "Bash(git worktree remove --force:*)" ];
+        };
+        spinnerTipsEnabled = false;
+        attribution = {
+          commit = "";
+          pr = "";
+          sessionUrl = false;
+        };
       };
     };
+
+    codex = {
+      enable = true;
+      package = codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      inherit (agentConfig) skills context;
+    };
   };
 
-  programs.codex = {
-    enable = true;
-    package = codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.default;
-    inherit (agentConfig) skills context;
-  };
+  systemd.user.services = {
+    # The watcher reads GitHub as the agents do, with the agents' fine-grained
+    # token rather than the maintainer's own credential.
+    katl-queue-watch.Service.Environment = [
+      "GH_CONFIG_DIR=${home}/.local/state/katl-dev/gh-agents"
+    ];
 
-  systemd.user.services.codex-app-server = {
-    Unit = {
-      Description = "Codex background server";
-      X-Restart-Triggers = [ osConfig.environment.etc."codex/config.toml".source ];
+    codex-app-server = {
+      Unit = {
+        Description = "Codex background server";
+        X-Restart-Triggers = [ osConfig.environment.etc."codex/config.toml".source ];
+      };
+
+      Service = {
+        ExecStart = "${pkgs.lib.getExe config.programs.codex.package} app-server --listen unix://";
+        WorkingDirectory = home;
+        Environment = [
+          "PATH=/run/wrappers/bin:${config.home.profileDirectory}/bin:/run/current-system/sw/bin"
+        ];
+        Restart = "on-failure";
+        RestartSec = 2;
+        # Let the server shut down its workers before systemd kills remaining children.
+        KillMode = "mixed";
+        TimeoutStopSec = 75;
+      };
+
+      Install.WantedBy = [ "default.target" ];
     };
-
-    Service = {
-      ExecStart = "${pkgs.lib.getExe config.programs.codex.package} app-server --listen unix://";
-      WorkingDirectory = home;
-      Environment = [
-        "PATH=/run/wrappers/bin:${config.home.profileDirectory}/bin:/run/current-system/sw/bin"
-      ];
-      Restart = "on-failure";
-      RestartSec = 2;
-      # Let the server shut down its workers before systemd kills remaining children.
-      KillMode = "mixed";
-      TimeoutStopSec = 75;
-    };
-
-    Install.WantedBy = [ "default.target" ];
   };
 
   # Global service switching can stop UWSM, so restart only a changed Codex unit.

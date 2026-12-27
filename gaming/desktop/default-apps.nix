@@ -105,16 +105,18 @@ in
 {
   xdg = {
     enable = true;
-    mimeApps.enable = true;
-    mimeApps.associations.added = appFor mpv mediaTypes;
-    mimeApps.defaultApplications = {
-      "inode/directory" = [ "org.kde.dolphin.desktop" ];
-      "application/pdf" = [ "org.kde.okular.desktop" ];
-    }
-    // appFor firefox browserTypes
-    // appFor gwenview imageTypes
-    // appFor ark archiveTypes
-    // appFor textEditor textTypes
-    // appFor mpv mediaTypes;
+    mimeApps = {
+      enable = true;
+      associations.added = appFor mpv mediaTypes;
+      defaultApplications = {
+        "inode/directory" = [ "org.kde.dolphin.desktop" ];
+        "application/pdf" = [ "org.kde.okular.desktop" ];
+      }
+      // appFor firefox browserTypes
+      // appFor gwenview imageTypes
+      // appFor ark archiveTypes
+      // appFor textEditor textTypes
+      // appFor mpv mediaTypes;
+    };
   };
 }

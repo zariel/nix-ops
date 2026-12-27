@@ -49,193 +49,195 @@ let
   '';
 in
 {
-  xdg.autostart = {
-    enable = true;
-    entries = [ "${osConfig.programs.steam.package}/share/applications/steam.desktop" ];
-  };
+  xdg = {
+    autostart = {
+      enable = true;
+      entries = [ "${osConfig.programs.steam.package}/share/applications/steam.desktop" ];
+    };
 
-  xdg.configFile."niri/config.kdl" = {
-    force = true;
-    text = ''
-      input {
-          keyboard {
-              xkb {
-                  layout "gb"
-                  variant ""
-              }
-          }
+    configFile."niri/config.kdl" = {
+      force = true;
+      text = ''
+        input {
+            keyboard {
+                xkb {
+                    layout "gb"
+                    variant ""
+                }
+            }
 
-          mouse {
-              accel-profile "flat"
-          }
-      }
+            mouse {
+                accel-profile "flat"
+            }
+        }
 
-      output "Dell Inc. DELL S2725QS 8WQJ364" {
-          mode "3840x2160@120.000"
-          scale 1.5
-          variable-refresh-rate
-      }
+        output "Dell Inc. DELL S2725QS 8WQJ364" {
+            mode "3840x2160@120.000"
+            scale 1.5
+            variable-refresh-rate
+        }
 
-      layout {
-          gaps 8
-          background-color "#1e1e2e"
+        layout {
+            gaps 8
+            background-color "#1e1e2e"
 
-          focus-ring {
-              width 3
-              active-color "#cba6f7"
-              inactive-color "#45475a"
-              urgent-color "#f38ba8"
-          }
+            focus-ring {
+                width 3
+                active-color "#cba6f7"
+                inactive-color "#45475a"
+                urgent-color "#f38ba8"
+            }
 
-          border {
-              off
-              width 2
-              active-color "#89b4fa"
-              inactive-color "#313244"
-              urgent-color "#f38ba8"
-          }
+            border {
+                off
+                width 2
+                active-color "#89b4fa"
+                inactive-color "#313244"
+                urgent-color "#f38ba8"
+            }
 
-          shadow {
-              on
-              softness 24
-              spread 3
-              offset x=0 y=4
-              color "#11111b80"
-              inactive-color "#11111b50"
-          }
+            shadow {
+                on
+                softness 24
+                spread 3
+                offset x=0 y=4
+                color "#11111b80"
+                inactive-color "#11111b50"
+            }
 
-          tab-indicator {
-              active-color "#cba6f7"
-              inactive-color "#45475a"
-              urgent-color "#f38ba8"
-          }
+            tab-indicator {
+                active-color "#cba6f7"
+                inactive-color "#45475a"
+                urgent-color "#f38ba8"
+            }
 
-          insert-hint {
-              color "#fab38780"
-          }
-      }
+            insert-hint {
+                color "#fab38780"
+            }
+        }
 
-      prefer-no-csd
+        prefer-no-csd
 
-      hotkey-overlay {
-          skip-at-startup
-      }
+        hotkey-overlay {
+            skip-at-startup
+        }
 
-      window-rule {
-          match app-id=r#"firefox$"#
-          exclude title="^Picture-in-Picture$"
+        window-rule {
+            match app-id=r#"firefox$"#
+            exclude title="^Picture-in-Picture$"
 
-          open-maximized true
-      }
+            open-maximized true
+        }
 
-      /-window-rule {
-          match app-id=r#"firefox$"# title="^Picture-in-Picture$"
+        /-window-rule {
+            match app-id=r#"firefox$"# title="^Picture-in-Picture$"
 
-          open-fullscreen false
-          open-floating true
-          default-column-width { fixed 480; }
-          default-window-height { fixed 270; }
-      }
+            open-fullscreen false
+            open-floating true
+            default-column-width { fixed 480; }
+            default-window-height { fixed 270; }
+        }
 
-      window-rule {
-          match app-id=r#"^steam$"# title=r#"^notificationtoasts_\d+_desktop$"#
+        window-rule {
+            match app-id=r#"^steam$"# title=r#"^notificationtoasts_\d+_desktop$"#
 
-          open-focused false
-          default-floating-position x=8 y=8 relative-to="bottom-right"
-      }
+            open-focused false
+            default-floating-position x=8 y=8 relative-to="bottom-right"
+        }
 
-      window-rule {
-          match app-id=r#"^mpv$"#
+        window-rule {
+            match app-id=r#"^mpv$"#
 
-          open-fullscreen true
-      }
+            open-fullscreen true
+        }
 
-      window-rule {
-          match app-id=r#"^Alacritty$"#
+        window-rule {
+            match app-id=r#"^Alacritty$"#
 
-          draw-border-with-background false
-      }
+            draw-border-with-background false
+        }
 
-      binds {
-          Mod+Shift+Slash { show-hotkey-overlay; }
-          Mod+T { spawn "${pkgs.ghostty}/bin/ghostty" "+new-window"; }
-          Mod+Return { spawn "${pkgs.ghostty}/bin/ghostty" "+new-window"; }
-          Mod+D { spawn "${pkgs.fuzzel}/bin/fuzzel"; }
-          Mod+E { spawn "${pkgs.kdePackages.dolphin}/bin/dolphin"; }
-          Mod+B { spawn "${pkgs.firefox}/bin/firefox"; }
-          Mod+N { spawn "${pkgs.swaynotificationcenter}/bin/swaync-client" "-t" "-sw"; }
-          Mod+Shift+N { spawn "${pkgs.swaynotificationcenter}/bin/swaync-client" "-d" "-sw"; }
-          Mod+Ctrl+N allow-inhibiting=false repeat=false { spawn "night-light" "toggle"; }
-          Mod+Alt+L { spawn-sh "${lockCommand}"; }
-          Mod+Ctrl+Shift+P allow-when-locked=true allow-inhibiting=false repeat=false { spawn "wake-displays"; }
-          Mod+Shift+E { spawn "${powerMenu}/bin/power-menu"; }
-          Mod+Ctrl+Shift+E { quit; }
+        binds {
+            Mod+Shift+Slash { show-hotkey-overlay; }
+            Mod+T { spawn "${pkgs.ghostty}/bin/ghostty" "+new-window"; }
+            Mod+Return { spawn "${pkgs.ghostty}/bin/ghostty" "+new-window"; }
+            Mod+D { spawn "${pkgs.fuzzel}/bin/fuzzel"; }
+            Mod+E { spawn "${pkgs.kdePackages.dolphin}/bin/dolphin"; }
+            Mod+B { spawn "${pkgs.firefox}/bin/firefox"; }
+            Mod+N { spawn "${pkgs.swaynotificationcenter}/bin/swaync-client" "-t" "-sw"; }
+            Mod+Shift+N { spawn "${pkgs.swaynotificationcenter}/bin/swaync-client" "-d" "-sw"; }
+            Mod+Ctrl+N allow-inhibiting=false repeat=false { spawn "night-light" "toggle"; }
+            Mod+Alt+L { spawn-sh "${lockCommand}"; }
+            Mod+Ctrl+Shift+P allow-when-locked=true allow-inhibiting=false repeat=false { spawn "wake-displays"; }
+            Mod+Shift+E { spawn "${powerMenu}/bin/power-menu"; }
+            Mod+Ctrl+Shift+E { quit; }
 
-          Mod+Q { close-window; }
-          Mod+F { maximize-column; }
-          Mod+Shift+F { fullscreen-window; }
-          Mod+V { toggle-window-floating; }
-          Mod+O { toggle-overview; }
+            Mod+Q { close-window; }
+            Mod+F { maximize-column; }
+            Mod+Shift+F { fullscreen-window; }
+            Mod+V { toggle-window-floating; }
+            Mod+O { toggle-overview; }
 
-          Mod+Left  { focus-column-left; }
-          Mod+Down  { focus-window-down; }
-          Mod+Up    { focus-window-up; }
-          Mod+Right { focus-column-right; }
-          Mod+H     { focus-column-left; }
-          Mod+J     { focus-window-down; }
-          Mod+K     { focus-window-up; }
-          Mod+L     { focus-column-right; }
+            Mod+Left  { focus-column-left; }
+            Mod+Down  { focus-window-down; }
+            Mod+Up    { focus-window-up; }
+            Mod+Right { focus-column-right; }
+            Mod+H     { focus-column-left; }
+            Mod+J     { focus-window-down; }
+            Mod+K     { focus-window-up; }
+            Mod+L     { focus-column-right; }
 
-          Mod+Ctrl+Left  { move-column-left; }
-          Mod+Ctrl+Down  { move-window-down; }
-          Mod+Ctrl+Up    { move-window-up; }
-          Mod+Ctrl+Right { move-column-right; }
-          Mod+Ctrl+H     { move-column-left; }
-          Mod+Ctrl+J     { move-window-down; }
-          Mod+Ctrl+K     { move-window-up; }
-          Mod+Ctrl+L     { move-column-right; }
+            Mod+Ctrl+Left  { move-column-left; }
+            Mod+Ctrl+Down  { move-window-down; }
+            Mod+Ctrl+Up    { move-window-up; }
+            Mod+Ctrl+Right { move-column-right; }
+            Mod+Ctrl+H     { move-column-left; }
+            Mod+Ctrl+J     { move-window-down; }
+            Mod+Ctrl+K     { move-window-up; }
+            Mod+Ctrl+L     { move-column-right; }
 
-          Mod+R       { switch-preset-column-width; }
-          Mod+Shift+R { switch-preset-column-width-back; }
-          Mod+C       { center-column; }
+            Mod+R       { switch-preset-column-width; }
+            Mod+Shift+R { switch-preset-column-width-back; }
+            Mod+C       { center-column; }
 
-          Mod+Page_Down { focus-workspace-down; }
-          Mod+Page_Up   { focus-workspace-up; }
-          Mod+U         { focus-workspace-down; }
-          Mod+I         { focus-workspace-up; }
+            Mod+Page_Down { focus-workspace-down; }
+            Mod+Page_Up   { focus-workspace-up; }
+            Mod+U         { focus-workspace-down; }
+            Mod+I         { focus-workspace-up; }
 
-          Mod+Ctrl+Page_Down { move-column-to-workspace-down; }
-          Mod+Ctrl+Page_Up   { move-column-to-workspace-up; }
-          Mod+Ctrl+U         { move-column-to-workspace-down; }
-          Mod+Ctrl+I         { move-column-to-workspace-up; }
+            Mod+Ctrl+Page_Down { move-column-to-workspace-down; }
+            Mod+Ctrl+Page_Up   { move-column-to-workspace-up; }
+            Mod+Ctrl+U         { move-column-to-workspace-down; }
+            Mod+Ctrl+I         { move-column-to-workspace-up; }
 
-          Mod+Shift+Page_Down { move-workspace-down; }
-          Mod+Shift+Page_Up   { move-workspace-up; }
-          Mod+Shift+U         { move-workspace-down; }
-          Mod+Shift+I         { move-workspace-up; }
+            Mod+Shift+Page_Down { move-workspace-down; }
+            Mod+Shift+Page_Up   { move-workspace-up; }
+            Mod+Shift+U         { move-workspace-down; }
+            Mod+Shift+I         { move-workspace-up; }
 
-          Mod+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
-          Mod+WheelScrollUp cooldown-ms=150 { focus-workspace-up; }
+            Mod+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
+            Mod+WheelScrollUp cooldown-ms=150 { focus-workspace-up; }
 
-          Print { screenshot; }
-          Ctrl+Print { screenshot-screen; }
-          Alt+Print { screenshot-window; }
+            Print { screenshot; }
+            Ctrl+Print { screenshot-screen; }
+            Alt+Print { screenshot-window; }
 
-          XF86AudioRaiseVolume allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--output-volume" "+10" "--max-volume" "100"; }
-          XF86AudioLowerVolume allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--output-volume" "-10"; }
-          XF86AudioMute allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--output-volume" "mute-toggle"; }
-          XF86AudioMicMute allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--input-volume" "mute-toggle"; }
-          XF86AudioPlay allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--playerctl" "play-pause"; }
-          XF86AudioNext allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--playerctl" "next"; }
-          XF86AudioPrev allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--playerctl" "prev"; }
+            XF86AudioRaiseVolume allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--output-volume" "+10" "--max-volume" "100"; }
+            XF86AudioLowerVolume allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--output-volume" "-10"; }
+            XF86AudioMute allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--output-volume" "mute-toggle"; }
+            XF86AudioMicMute allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--input-volume" "mute-toggle"; }
+            XF86AudioPlay allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--playerctl" "play-pause"; }
+            XF86AudioNext allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--playerctl" "next"; }
+            XF86AudioPrev allow-when-locked=true { spawn "${pkgs.swayosd}/bin/swayosd-client" "--playerctl" "prev"; }
 
-          // QMK's semantic clipboard HID keycodes arrive as these XKB keysyms.
-          // Translate them to each focused application's conventional shortcut.
-          XF86Copy repeat=false { spawn "${clipboardShortcut}" "copy"; }
-          XF86Cut repeat=false { spawn "${clipboardShortcut}" "cut"; }
-          XF86Paste repeat=false { spawn "${clipboardShortcut}" "paste"; }
-      }
-    '';
+            // QMK's semantic clipboard HID keycodes arrive as these XKB keysyms.
+            // Translate them to each focused application's conventional shortcut.
+            XF86Copy repeat=false { spawn "${clipboardShortcut}" "copy"; }
+            XF86Cut repeat=false { spawn "${clipboardShortcut}" "cut"; }
+            XF86Paste repeat=false { spawn "${clipboardShortcut}" "paste"; }
+        }
+      '';
+    };
   };
 
   programs.tmux.extraConfig = ''
@@ -244,31 +246,32 @@ in
     bind-key -T copy-mode-vi MouseDragEnd1Pane send -X copy-pipe-and-cancel "${copyTmuxSelection}"
   '';
 
-  systemd.user.services.onepassword = {
-    Unit = {
-      Description = "1Password";
-      After = [ "graphical-session.target" ];
-      PartOf = [ "graphical-session.target" ];
+  systemd.user.services = {
+    onepassword = {
+      Unit = {
+        Description = "1Password";
+        After = [ "graphical-session.target" ];
+        PartOf = [ "graphical-session.target" ];
+      };
+      Service = {
+        ExecStart = "${osConfig.programs._1password-gui.package}/bin/1password --silent";
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
     };
-    Service = {
-      ExecStart = "${osConfig.programs._1password-gui.package}/bin/1password --silent";
-      Restart = "on-failure";
-      RestartSec = 5;
-    };
-    Install.WantedBy = [ "graphical-session.target" ];
-  };
 
-  systemd.user.services.niri-firefox = {
-    Unit = {
-      Description = "Firefox autostart for Niri";
-      After = [ "graphical-session.target" ];
-      PartOf = [ "graphical-session.target" ];
-      ConditionEnvironment = "XDG_CURRENT_DESKTOP=niri";
+    niri-firefox = {
+      Unit = {
+        Description = "Firefox autostart for Niri";
+        After = [ "graphical-session.target" ];
+        PartOf = [ "graphical-session.target" ];
+        ConditionEnvironment = "XDG_CURRENT_DESKTOP=niri";
+      };
+      Service = {
+        ExecStart = "${pkgs.firefox}/bin/firefox";
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
     };
-    Service = {
-      ExecStart = "${pkgs.firefox}/bin/firefox";
-    };
-    Install.WantedBy = [ "graphical-session.target" ];
   };
-
 }

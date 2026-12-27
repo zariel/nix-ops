@@ -8,44 +8,46 @@ let
   protonGeBin10 = pkgs.callPackage ./proton-ge-bin-10.nix { };
 in
 {
-  programs.steam = {
-    enable = true;
-    remotePlay.openFirewall = true;
-    dedicatedServer.openFirewall = true;
-    gamescopeSession.enable = true;
-    package = pkgs.steam.override {
-      # extraArgs = "-silent -pipewire";
-      extraArgs = "-silent";
-      extraEnv = {
-        DRI_PRIME = "pci-0000_03_00_0";
-        # LIBVA_DRIVER_NAME = "radeonsi";
-        VKD3D_CONFIG = "descriptor_heap";
-        PROTON_ENABLE_WAYLAND = 1;
-        FOSSILIZE_DISABLE_RATE_LIMITER = 1;
+  programs = {
+    steam = {
+      enable = true;
+      remotePlay.openFirewall = true;
+      dedicatedServer.openFirewall = true;
+      gamescopeSession.enable = true;
+      package = pkgs.steam.override {
+        # extraArgs = "-silent -pipewire";
+        extraArgs = "-silent";
+        extraEnv = {
+          DRI_PRIME = "pci-0000_03_00_0";
+          # LIBVA_DRIVER_NAME = "radeonsi";
+          VKD3D_CONFIG = "descriptor_heap";
+          PROTON_ENABLE_WAYLAND = 1;
+          FOSSILIZE_DISABLE_RATE_LIMITER = 1;
+        };
       };
+      protontricks.enable = true;
+      extraPackages = [ gamemodeSteamCompat ];
+      extraCompatPackages = with pkgs; [
+        proton-ge-bin
+        protonGeBin10
+        proton-cachy.packages.${pkgs.stdenv.hostPlatform.system}.proton-cachyos-x86_64-v3
+      ];
     };
-    protontricks.enable = true;
-    extraPackages = [ gamemodeSteamCompat ];
-    extraCompatPackages = with pkgs; [
-      proton-ge-bin
-      protonGeBin10
-      proton-cachy.packages.${pkgs.stdenv.hostPlatform.system}.proton-cachyos-x86_64-v3
-    ];
-  };
 
-  programs.gamemode = {
-    enable = true;
-    package = gamemodeSteamCompat;
-    settings = {
-      general = {
-        renice = 10;
-        # Skip the Intel iGPU power heuristic on this discrete GPU system.
-        igpu_power_threshold = 10000;
-        ioprio = "off";
-      };
-      custom = {
-        start = "${pkgs.libnotify}/bin/notify-send 'GameMode started'";
-        end = "${pkgs.libnotify}/bin/notify-send 'GameMode ended'";
+    gamemode = {
+      enable = true;
+      package = gamemodeSteamCompat;
+      settings = {
+        general = {
+          renice = 10;
+          # Skip the Intel iGPU power heuristic on this discrete GPU system.
+          igpu_power_threshold = 10000;
+          ioprio = "off";
+        };
+        custom = {
+          start = "${pkgs.libnotify}/bin/notify-send 'GameMode started'";
+          end = "${pkgs.libnotify}/bin/notify-send 'GameMode ended'";
+        };
       };
     };
   };

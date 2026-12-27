@@ -2,18 +2,44 @@
 {
   imports = [ ../disk-config.nix ];
 
-  systemd.tmpfiles.rules = lib.mkAfter [
-    "q /tmp 1777 root root 2d"
-    "d /var/cache/ccache 0770 root nixbld -"
-    "d /var/lib/libvirt/images 0711 root root -"
-    "d /var/lib/nix-remote-builder 0700 root root -"
-    "d /srv/steam-library 2775 root steam -"
-    "d /srv/steam-library/steamapps 2775 root steam -"
-    "a+ /srv/steam-library - - - - group:steam:rwx,default:group:steam:rwx,mask::rwx,default:mask::rwx"
-    "a+ /srv/steam-library/steamapps - - - - group:steam:rwx,default:group:steam:rwx,mask::rwx,default:mask::rwx"
-  ];
+  systemd = {
+    tmpfiles.rules = lib.mkAfter [
+      "q /tmp 1777 root root 2d"
+      "d /var/cache/ccache 0770 root nixbld -"
+      "d /var/lib/libvirt/images 0711 root root -"
+      "d /var/lib/nix-remote-builder 0700 root root -"
+      "d /srv/steam-library 2775 root steam -"
+      "d /srv/steam-library/steamapps 2775 root steam -"
+      "a+ /srv/steam-library - - - - group:steam:rwx,default:group:steam:rwx,mask::rwx,default:mask::rwx"
+      "a+ /srv/steam-library/steamapps - - - - group:steam:rwx,default:group:steam:rwx,mask::rwx,default:mask::rwx"
+    ];
 
-  services.fstrim.enable = true;
+    mounts = [
+      {
+        type = "nfs";
+        mountConfig = {
+          Options = "noatime,vers=4.2,nconnect=8,rsize=1048576,wsize=1048576";
+        };
+        what = "nas.cbannister.casa:/mnt/bighorse/arr";
+        where = "/mnt/bighorse/arr";
+      }
+    ];
+
+    automounts = [
+      {
+        wantedBy = [ "multi-user.target" ];
+        automountConfig = {
+          TimeoutIdleSec = "600";
+        };
+        where = "/mnt/bighorse/arr";
+      }
+    ];
+  };
+
+  services = {
+    fstrim.enable = true;
+    rpcbind.enable = true; # needed for NFS
+  };
 
   # disk-config.nix provides the disk-backed swapfile that hibernation needs.
   zramSwap = {
@@ -24,26 +50,4 @@
   };
 
   boot.supportedFilesystems = [ "nfs" ];
-  services.rpcbind.enable = true; # needed for NFS
-
-  systemd.mounts = [
-    {
-      type = "nfs";
-      mountConfig = {
-        Options = "noatime,vers=4.2,nconnect=8,rsize=1048576,wsize=1048576";
-      };
-      what = "nas.cbannister.casa:/mnt/bighorse/arr";
-      where = "/mnt/bighorse/arr";
-    }
-  ];
-
-  systemd.automounts = [
-    {
-      wantedBy = [ "multi-user.target" ];
-      automountConfig = {
-        TimeoutIdleSec = "600";
-      };
-      where = "/mnt/bighorse/arr";
-    }
-  ];
 }

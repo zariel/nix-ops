@@ -30,31 +30,35 @@
   };
 
   gtk.enable = true;
-  home.file."/home/chris/.gtkrc-2.0".force = lib.mkForce true;
+  home = {
+    file."/home/chris/.gtkrc-2.0".force = lib.mkForce true;
 
-  home.pointerCursor = {
-    enable = true;
-    name = "catppuccin-mocha-mauve-cursors";
-    package = pkgs.catppuccin-cursors.mochaMauve;
+    pointerCursor = {
+      enable = true;
+      name = "catppuccin-mocha-mauve-cursors";
+      package = pkgs.catppuccin-cursors.mochaMauve;
+    };
   };
 
-  programs.alacritty = {
-    enable = true;
-    theme = "catppuccin_mocha";
-    settings.window.decorations = "None";
-  };
+  programs = {
+    alacritty = {
+      enable = true;
+      theme = "catppuccin_mocha";
+      settings.window.decorations = "None";
+    };
 
-  programs.fuzzel.enable = true;
+    fuzzel.enable = true;
 
-  programs.ghostty = {
-    enable = true;
-    systemd.enable = true;
-    settings = {
-      theme = "Catppuccin Mocha";
-      copy-on-select = "both";
-      shell-integration-features = [
-        "ssh-env"
-      ];
+    ghostty = {
+      enable = true;
+      systemd.enable = true;
+      settings = {
+        theme = "Catppuccin Mocha";
+        copy-on-select = "both";
+        shell-integration-features = [
+          "ssh-env"
+        ];
+      };
     };
   };
 

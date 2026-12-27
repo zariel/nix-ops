@@ -12,8 +12,10 @@
     tmp.cleanOnBoot = true;
 
     loader = {
-      systemd-boot.enable = true;
-      systemd-boot.memtest86.enable = true;
+      systemd-boot = {
+        enable = true;
+        memtest86.enable = true;
+      };
       efi.canTouchEfiVariables = true;
       timeout = 5;
     };
@@ -49,20 +51,25 @@
       # "nvme_core.default_ps_max_latency_us=0"
     ];
 
-    kernel.sysctl = {
-      "vm.max_map_count" = 2147483642; # Required for many modern games
-      "vm.swappiness" = 20; # Prefer RAM/file cache for gaming; still use zram under pressure
-      "fs.file-max" = 524288; # Increase file descriptor limit
-    };
-    kernel.sysfs = {
-      devices.system.cpu.intel_pstate.hwp_dynamic_boost = 1;
+    kernel = {
+      sysctl = {
+        "vm.max_map_count" = 2147483642; # Required for many modern games
+        "vm.swappiness" = 20; # Prefer RAM/file cache for gaming; still use zram under pressure
+        "fs.file-max" = 524288; # Increase file descriptor limit
+      };
+      sysfs = {
+        devices.system.cpu.intel_pstate.hwp_dynamic_boost = 1;
+      };
     };
   };
 
   hardware.cpu.intel.updateMicrocode = true;
 
-  # Keep CPU governor/EPP management independent of the desktop session.
-  services.power-profiles-daemon.enable = true;
+  services = {
+    # Keep CPU governor/EPP management independent of the desktop session.
+    power-profiles-daemon.enable = true;
+    fwupd.enable = true;
+  };
 
   # Use latest kernel via the top-level package so programs.ccache can wrap it.
   # boot.kernelPackages = pkgs.linuxPackagesFor pkgs.linux_latest;
@@ -76,6 +83,4 @@
   #     patch = ./patches/tp-link-ub600-realtek-8761buv.patch;
   #   }
   # ];
-
-  services.fwupd.enable = true;
 }

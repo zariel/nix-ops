@@ -32,54 +32,110 @@ in
 {
   imports = [ (import ./lifecycle.nix { inherit network podman; }) ];
 
-  # On gaming, uWSGI only serves SearXNG and is pulled in by its proxy.
-  systemd.services.uwsgi.wantedBy = lib.mkForce [ ];
+  systemd = {
+    services = {
+      # On gaming, uWSGI only serves SearXNG and is pulled in by its proxy.
+      uwsgi.wantedBy = lib.mkForce [ ];
 
-  systemd.tmpfiles.rules = [
-    "d ${radianceModels} 0750 root root -"
-    "d ${webuiData} 0700 root root -"
-  ];
-
-  sops.secrets = {
-    comfyui-webui = {
-      sopsFile = ../../secrets/comfyui.yaml;
-      key = "open_webui";
-      restartUnits = [ "open-webui.service" ];
-    };
-  }
-  //
-    lib.mapAttrs
-      (_: key: {
-        sopsFile = ../../secrets/searxng.yaml;
-        inherit key;
-      })
-      {
-        searxng-password = "password";
-        searxng-password-hash = "password_hash";
-        searxng-secret-key = "secret_key";
+      searxng = {
+        requires = [ "uwsgi.service" ];
+        after = [ "uwsgi.service" ];
       };
 
-  sops.templates = {
-    "searxng-server.env" = {
-      content = ''
-        SEARXNG_SECRET=${config.sops.placeholder.searxng-secret-key}
-      '';
-      restartUnits = [
-        "searx-init.service"
-        "uwsgi.service"
-      ];
+      open-webui = {
+        # Copy into the existing private mount because the container cannot resolve host SOPS symlinks.
+        serviceConfig.ExecStartPre = lib.mkBefore [
+          "${pkgs.coreutils}/bin/install -m 0400 ${config.sops.secrets.comfyui-webui.path} ${webuiData}/.comfyui-password"
+          "${pkgs.coreutils}/bin/install -m 0444 ${./comfyui-ca.crt} ${webuiData}/.comfyui-ca.crt"
+        ];
+
+        # Existing WebUI database settings take precedence over environment defaults.
+        # Wait for migrations before updating settings and versioned model presets.
+        postStart = ''
+          ${lib.getExe pkgs.curl} --fail --silent --retry 30 --retry-all-errors --retry-delay 2 --max-time 3 --retry-max-time 120 http://127.0.0.1:3000/ready >/dev/null
+          ${podman} exec -i open-webui sh -c '
+            export WEBUI_SECRET_KEY="$(cat "$WEBUI_SECRET_KEY_FILE")"
+            exec python -
+          ' <<'PY'
+          import asyncio
+          import os
+          from open_webui.models.config import Config
+          from open_webui.models.models import ModelForm, Models
+
+          async def configure():
+              await Config.upsert({
+                  "audio.tts.openai.api_base_url": "${kokoroUrl}",
+                  "audio.tts.split_on": "paragraphs",
+                  "web.search.enable": True,
+                  "web.search.engine": "searxng",
+                  "web.search.searxng_query_url": os.environ["SEARXNG_QUERY_URL"],
+                  "chat.context_compaction.enable": True,
+              })
+
+              # WebUI resolves the threshold on the selected preset, not its base.
+              for model_id in ("creative-12b", "impish-bloodmoon-12b", "bloodmoon-illustrated", "illustrated"):
+                  model = await Models.get_model_by_id(model_id)
+                  if not model or (model.base_model_id or model.id) != "creative-12b":
+                      continue
+                  data = model.model_dump()
+                  if data["params"].get("compact_token_threshold") != 18000:
+                      data["params"]["compact_token_threshold"] = 18000
+                      await Models.update_model_by_id(model.id, ModelForm.model_validate(data))
+
+          asyncio.run(configure())
+          PY
+        '';
+      };
     };
-    "searxng-proxy.env" = {
-      content = ''
-        SEARXNG_PASSWORD_HASH=${config.sops.placeholder.searxng-password-hash}
-      '';
-      restartUnits = [ "searxng.service" ];
-    };
-    "searxng-webui.env" = {
-      content = ''
-        SEARXNG_QUERY_URL=http://open-webui:${config.sops.placeholder.searxng-password}@searxng:${toString searxngPort}/search
-      '';
-      restartUnits = [ "open-webui.service" ];
+
+    tmpfiles.rules = [
+      "d ${radianceModels} 0750 root root -"
+      "d ${webuiData} 0700 root root -"
+    ];
+  };
+
+  sops = {
+    secrets = {
+      comfyui-webui = {
+        sopsFile = ../../secrets/comfyui.yaml;
+        key = "open_webui";
+        restartUnits = [ "open-webui.service" ];
+      };
+    }
+    //
+      lib.mapAttrs
+        (_: key: {
+          sopsFile = ../../secrets/searxng.yaml;
+          inherit key;
+        })
+        {
+          searxng-password = "password";
+          searxng-password-hash = "password_hash";
+          searxng-secret-key = "secret_key";
+        };
+
+    templates = {
+      "searxng-server.env" = {
+        content = ''
+          SEARXNG_SECRET=${config.sops.placeholder.searxng-secret-key}
+        '';
+        restartUnits = [
+          "searx-init.service"
+          "uwsgi.service"
+        ];
+      };
+      "searxng-proxy.env" = {
+        content = ''
+          SEARXNG_PASSWORD_HASH=${config.sops.placeholder.searxng-password-hash}
+        '';
+        restartUnits = [ "searxng.service" ];
+      };
+      "searxng-webui.env" = {
+        content = ''
+          SEARXNG_QUERY_URL=http://open-webui:${config.sops.placeholder.searxng-password}@searxng:${toString searxngPort}/search
+        '';
+        restartUnits = [ "open-webui.service" ];
+      };
     };
   };
 
@@ -104,54 +160,6 @@ in
       disable-logging = true;
     };
   };
-
-  systemd.services.searxng = {
-    requires = [ "uwsgi.service" ];
-    after = [ "uwsgi.service" ];
-  };
-
-  # Copy into the existing private mount because the container cannot resolve host SOPS symlinks.
-  systemd.services.open-webui.serviceConfig.ExecStartPre = lib.mkBefore [
-    "${pkgs.coreutils}/bin/install -m 0400 ${config.sops.secrets.comfyui-webui.path} ${webuiData}/.comfyui-password"
-    "${pkgs.coreutils}/bin/install -m 0444 ${./comfyui-ca.crt} ${webuiData}/.comfyui-ca.crt"
-  ];
-
-  # Existing WebUI database settings take precedence over environment defaults.
-  # Wait for migrations before updating settings and versioned model presets.
-  systemd.services.open-webui.postStart = ''
-    ${lib.getExe pkgs.curl} --fail --silent --retry 30 --retry-all-errors --retry-delay 2 --max-time 3 --retry-max-time 120 http://127.0.0.1:3000/ready >/dev/null
-    ${podman} exec -i open-webui sh -c '
-      export WEBUI_SECRET_KEY="$(cat "$WEBUI_SECRET_KEY_FILE")"
-      exec python -
-    ' <<'PY'
-    import asyncio
-    import os
-    from open_webui.models.config import Config
-    from open_webui.models.models import ModelForm, Models
-
-    async def configure():
-        await Config.upsert({
-            "audio.tts.openai.api_base_url": "${kokoroUrl}",
-            "audio.tts.split_on": "paragraphs",
-            "web.search.enable": True,
-            "web.search.engine": "searxng",
-            "web.search.searxng_query_url": os.environ["SEARXNG_QUERY_URL"],
-            "chat.context_compaction.enable": True,
-        })
-
-        # WebUI resolves the threshold on the selected preset, not its base.
-        for model_id in ("creative-12b", "impish-bloodmoon-12b", "bloodmoon-illustrated", "illustrated"):
-            model = await Models.get_model_by_id(model_id)
-            if not model or (model.base_model_id or model.id) != "creative-12b":
-                continue
-            data = model.model_dump()
-            if data["params"].get("compact_token_threshold") != 18000:
-                data["params"]["compact_token_threshold"] = 18000
-                await Models.update_model_by_id(model.id, ModelForm.model_validate(data))
-
-    asyncio.run(configure())
-    PY
-  '';
 
   virtualisation.oci-containers = {
     backend = "podman";

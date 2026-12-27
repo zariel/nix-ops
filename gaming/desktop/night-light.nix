@@ -106,41 +106,45 @@ in
     );
   };
 
-  systemd.user.services.sunsetr = {
-    Unit = {
-      Description = "Night light";
-      PartOf = [ "graphical-session.target" ];
-      After = [ "graphical-session.target" ];
-      ConditionEnvironment = [
-        "WAYLAND_DISPLAY"
-        "XDG_CURRENT_DESKTOP=niri"
-      ];
-    };
-    Service = {
-      ExecStart = "${schedule} start";
-      ExecReload = "${schedule} reload";
-      Restart = "on-failure";
-    };
-    Install.WantedBy = [ "graphical-session.target" ];
-  };
+  systemd.user = {
+    services = {
+      sunsetr = {
+        Unit = {
+          Description = "Night light";
+          PartOf = [ "graphical-session.target" ];
+          After = [ "graphical-session.target" ];
+          ConditionEnvironment = [
+            "WAYLAND_DISPLAY"
+            "XDG_CURRENT_DESKTOP=niri"
+          ];
+        };
+        Service = {
+          ExecStart = "${schedule} start";
+          ExecReload = "${schedule} reload";
+          Restart = "on-failure";
+        };
+        Install.WantedBy = [ "graphical-session.target" ];
+      };
 
-  systemd.user.timers.sunsetr-schedule = {
-    Unit.PartOf = [ "graphical-session.target" ];
-    Timer = {
-      OnCalendar = [
-        reset
-        evening
-        night
-      ];
-      AccuracySec = "1s";
+      sunsetr-schedule.Service = {
+        Type = "oneshot";
+        # Respect the manual toggle when a scheduled transition fires.
+        ExecStart = "${pkgs.systemd}/bin/systemctl --user try-reload-or-restart sunsetr.service";
+      };
     };
-    Install.WantedBy = [ "graphical-session.target" ];
-  };
 
-  systemd.user.services.sunsetr-schedule.Service = {
-    Type = "oneshot";
-    # Respect the manual toggle when a scheduled transition fires.
-    ExecStart = "${pkgs.systemd}/bin/systemctl --user try-reload-or-restart sunsetr.service";
+    timers.sunsetr-schedule = {
+      Unit.PartOf = [ "graphical-session.target" ];
+      Timer = {
+        OnCalendar = [
+          reset
+          evening
+          night
+        ];
+        AccuracySec = "1s";
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
   };
 
   programs.waybar.settings.mainBar."custom/night-light" = {

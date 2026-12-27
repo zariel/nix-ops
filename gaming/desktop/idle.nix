@@ -62,18 +62,33 @@ in
     };
   };
 
-  systemd.user.services.niri-lock = {
-    Unit = {
-      Description = "Niri lock screen";
-      PartOf = [ "graphical-session.target" ];
-      After = [ "graphical-session.target" ];
-      ConditionEnvironment = "WAYLAND_DISPLAY";
+  systemd.user.services = {
+    niri-lock = {
+      Unit = {
+        Description = "Niri lock screen";
+        PartOf = [ "graphical-session.target" ];
+        After = [ "graphical-session.target" ];
+        ConditionEnvironment = "WAYLAND_DISPLAY";
+      };
+
+      Service = {
+        Type = "exec";
+        ExecStart = "${pkgs.hyprlock}/bin/hyprlock --immediate-render";
+        Restart = "no";
+      };
     };
 
-    Service = {
-      Type = "exec";
-      ExecStart = "${pkgs.hyprlock}/bin/hyprlock --immediate-render";
-      Restart = "no";
+    gaming-display-wake = {
+      Unit = {
+        Description = "Wake and probe displays after KVM input reconnects";
+        PartOf = [ "graphical-session.target" ];
+        After = [ "graphical-session.target" ];
+        ConditionEnvironment = "NIRI_SOCKET";
+      };
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${wakeDisplays}/bin/wake-displays";
+      };
     };
   };
 
@@ -101,18 +116,5 @@ in
         resumeCommand = "${wakeDisplays}/bin/wake-displays";
       }
     ];
-  };
-
-  systemd.user.services.gaming-display-wake = {
-    Unit = {
-      Description = "Wake and probe displays after KVM input reconnects";
-      PartOf = [ "graphical-session.target" ];
-      After = [ "graphical-session.target" ];
-      ConditionEnvironment = "NIRI_SOCKET";
-    };
-    Service = {
-      Type = "oneshot";
-      ExecStart = "${wakeDisplays}/bin/wake-displays";
-    };
   };
 }

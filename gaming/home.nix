@@ -19,45 +19,49 @@ in
     ./agents/home.nix
   ];
 
-  home.sessionPath = [ "${home}/.local/bin" ];
+  home = {
+    sessionPath = [ "${home}/.local/bin" ];
 
-  home.packages = with pkgs; [
-    p7zip
-    unzip
-    wget
-    unrar
-    deploy-rs
-    obsidian
-    mpv
-    bubblewrap
-    rustup
-    kubectl
-    mkbrr
-    tools.bd
-    tools.claudeDev
-    tools.formatCommitMessage
-    gcc
-    glow
-    nodejs-slim # Runtime for the Codex plugin's Claude Code hooks and commands.
-  ];
+    packages = with pkgs; [
+      p7zip
+      unzip
+      wget
+      unrar
+      deploy-rs
+      obsidian
+      mpv
+      bubblewrap
+      rustup
+      kubectl
+      mkbrr
+      tools.bd
+      tools.claudeDev
+      tools.formatCommitMessage
+      gcc
+      glow
+      nodejs-slim # Runtime for the Codex plugin's Claude Code hooks and commands.
+    ];
 
-  home.shellAliases = {
-    k = "kubectl";
-  };
-
-  programs.ssh = {
-    enable = true;
-    enableDefaultConfig = false;
-
-    settings."*" = {
-      IdentityAgent = "${home}/.1password/agent.sock";
+    shellAliases = {
+      k = "kubectl";
     };
   };
 
-  programs.gh = {
-    enable = true;
-    gitCredentialHelper.enable = true;
-  };
+  programs = {
+    ssh = {
+      enable = true;
+      enableDefaultConfig = false;
 
-  programs.nh.osFlake = "${home}/infra/nix-ops/gaming#nixosConfigurations.gaming";
+      settings."*" = {
+        IdentityAgent = "${home}/.1password/agent.sock";
+      };
+    };
+
+    gh = {
+      enable = true;
+      gitCredentialHelper.enable = true;
+    };
+
+    nh.osFlake = "${home}/infra/nix-ops/gaming#nixosConfigurations.gaming";
+  };
 }
