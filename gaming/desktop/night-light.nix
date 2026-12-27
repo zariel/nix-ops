@@ -93,9 +93,19 @@ in
       }
     );
     "sunsetr/presets/evening/sunsetr.toml".source = toml.generate "evening.toml" {
-      transition_mode = "static";
-      static_temp = 2700;
-      static_gamma = 80;
+      transition_mode = "finish_by";
+
+      day_temp = 3800;
+      day_gamma = 95;
+
+      night_temp = 1900;
+      night_gamma = 70;
+
+      sunset = "${night}:00";
+      sunrise = "07:00:00";
+      transition_duration = 90;
+
+      smoothing = true;
     };
     "sunsetr/presets/night/sunsetr.toml".source = toml.generate "night.toml" (
       solar
