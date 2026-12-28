@@ -42,5 +42,6 @@
     libvirt
     virt-manager
     faugus-launcher
+    ddcutil
   ];
 }
