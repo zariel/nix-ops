@@ -12,16 +12,11 @@
 let
   home = config.home.homeDirectory;
 
-  # Instructions and skills shared by the coding agents.
-  agentConfig = {
-    skills = {
-      draft-commit = ./codex/skills/draft-commit.md;
-      solution-design = ./codex/skills/solution-design.md;
-      test-design = ./codex/skills/test-design.md;
-      socratic-tutor = "${janestreet-agent-skills}/socratic-tutor";
-      technical-doc-writer = ./codex/skills/technical-doc-writer;
-    };
-    context = builtins.readFile ./codex/context.md;
+  sharedContext = builtins.readFile ./codex/context.md;
+  sharedSkills = {
+    socratic-tutor = "${janestreet-agent-skills}/socratic-tutor";
+    solution-design = ./codex/skills/solution-design.md;
+    test-design = ./codex/skills/test-design.md;
   };
 in
 {
@@ -40,10 +35,9 @@ in
     claude-code = {
       enable = true;
       package = llmAgentPackages.claude-code;
-      context = agentConfig.context + builtins.readFile ./claude-code/delegation.md;
+      context = sharedContext + builtins.readFile ./claude-code/delegation.md;
       agentsDir = ./claude-code/agents;
-      skills = {
-        inherit (agentConfig.skills) socratic-tutor solution-design test-design;
+      skills = sharedSkills // {
         codex-jobs = ./claude-code/skills/codex-jobs.md;
         debugging = ./claude-code/skills/debugging.md;
       };
@@ -75,7 +69,11 @@ in
     codex = {
       enable = true;
       package = codex-cli-nix.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      inherit (agentConfig) skills context;
+      context = sharedContext;
+      skills = sharedSkills // {
+        draft-commit = ./codex/skills/draft-commit.md;
+        technical-doc-writer = ./codex/skills/technical-doc-writer;
+      };
     };
   };
 
