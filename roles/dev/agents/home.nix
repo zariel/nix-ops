@@ -11,7 +11,7 @@
 }:
 let
   home = config.home.homeDirectory;
-  agentGhConfig = "${home}/.local/state/katl-dev/gh-agents";
+  agentGhConfig = "${config.xdg.stateHome}/katl-dev/gh-agents";
 
   sharedContext = builtins.readFile ./codex/context.md;
   sharedSkills = {
