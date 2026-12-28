@@ -104,6 +104,13 @@ in
       policies = {
         HardwareAcceleration = true;
         RequestedLocales = [ "en-GB" ];
+        # Firefox checks a page marked en-US with its American dictionary whatever
+        # the preferences say. This Mozilla-signed add-on replaces that dictionary
+        # with en_GB-ise.
+        ExtensionSettings."british-spelling-for-en-us@dictionaries" = {
+          installation_mode = "force_installed";
+          install_url = "file://${./british-spelling.xpi}";
+        };
       };
       preferences = {
         # Restore the previous session on every start.
