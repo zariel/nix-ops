@@ -1,0 +1,49 @@
+# katl-test
+
+`katl-test` is a Katl development host. It runs Katl's image builds and nested
+libvirt VM tests so that they don't compete with the desktop for CPU. It is VM
+102 on `pve`, on the trusted VLAN, and takes `10.1.2.199` from a DHCP
+reservation keyed on its MAC address.
+
+## Hypervisor settings
+
+The guest needs `cpu: host` for nested KVM. Its CPU weight is half the default,
+so that the DNS and NAS guests on the same host win contended CPU time.
+
+`pve` has no swap, and the NAS guest is the largest process on it, so an
+overcommitted host would kill the NAS first. Count every guest's memory and the
+ZFS ARC before raising this guest's 56 GiB.
+
+The disk is a thin 1 TiB volume. `pve`'s ZFS storage reserves the full size of
+each new volume, so the reservation is removed after creation. `discard=on` and
+the guest's daily `fstrim` then return freed space to the pool, which makes
+shrinking the disk unnecessary. The disk is excluded from backups, because the
+backup jobs cover every guest and would copy build and test churn every two
+hours. Push any work that must survive the loss of this disk.
+
+```sh
+qm create 102 --name katl-test --ostype l26 --machine q35 --bios ovmf \
+  --cpu host --cores 16 --cpuunits 50 --memory 57344 --balloon 0 \
+  --scsihw virtio-scsi-single \
+  --scsi0 data:1024,discard=on,iothread=1,ssd=1,backup=0 \
+  --efidisk0 vmdata:1,efitype=4m \
+  --net0 virtio=BC:24:11:96:33:04,bridge=vmbr1,tag=20,queues=8 \
+  --ide2 zfs-isos:iso/latest-nixos-graphical-x86_64-linux.iso,media=cdrom \
+  --boot 'order=scsi0;ide2' --agent 1 --rng0 source=/dev/urandom --onboot 1
+zfs set refreservation=none data/<scsi0 volume>
+```
+
+To grow the disk, run `qm resize 102 scsi0 <size>` on `pve`, then grow the
+partition and run `xfs_growfs /` in the guest.
+
+## Install
+
+Boot the VM from the ISO, whose guest agent accepts commands from `pve`, and
+authorise a key for root through it. Then install from the repository root.
+**This erases `/dev/sda` on the target.**
+
+```sh
+nix develop -c nixos-anywhere --flake ./infra#katl-test --target-host root@10.1.2.199
+```
+
+Deploy later changes with `nix develop -c deploy ./infra#katl-test`.

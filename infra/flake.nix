@@ -119,6 +119,10 @@
           name = "ash";
           addr = "10.1.1.55";
         };
+        katl-test = mkDeploy {
+          name = "katl-test";
+          addr = "10.1.2.199";
+        };
         builder = mkDeploy {
           name = "builder";
           addr = "10.1.1.155";
