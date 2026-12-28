@@ -101,6 +101,14 @@ in
     firefox = {
       enable = true;
       policies.HardwareAcceleration = true;
+      preferences = {
+        # Restore the previous session on every start.
+        "browser.startup.page" = 3;
+        # Before Firefox 163, SIGTERM kills it without a clean shutdown, which it
+        # counts as a crash (https://bugzilla.mozilla.org/show_bug.cgi?id=2086801).
+        # Restore tabs without asking first.
+        "browser.sessionstore.max_resumed_crashes" = -1;
+      };
     };
   };
 
