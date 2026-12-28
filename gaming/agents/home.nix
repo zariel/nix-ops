@@ -14,8 +14,11 @@ let
 
   sharedContext = builtins.readFile ./codex/context.md;
   sharedSkills = {
+    architecture-discovery = ./codex/skills/architecture-discovery;
+    architecture-review = ./codex/skills/architecture-review;
+    incremental-refactoring = ./codex/skills/incremental-refactoring;
     socratic-tutor = "${janestreet-agent-skills}/socratic-tutor";
-    solution-design = ./codex/skills/solution-design.md;
+    software-design = ./codex/skills/software-design;
     test-design = ./codex/skills/test-design.md;
   };
 in

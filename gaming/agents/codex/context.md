@@ -12,17 +12,47 @@
 
 Develop one line of reasoning per paragraph. Express in the syntax how adjacent claims explain, limit or follow from each other, and carry the reasoning from paragraph to paragraph through the condition or consequence that motivates the next idea. State a choice directly when the explanation already leads to it. Keep each qualification with the claim it conditions, and give it the prominence its effect warrants. When revising, preserve the strength and status of each claim: requirements stay requirements, a rationale appears only where the source supports it, and proposed behaviour, established behaviour and open questions stay distinct.
 
-# Design
+# Software design
 
-- Before a decision that is expensive to reverse, identify the real requirement and constraints independently of the current code, and consider materially different solution families. Proceed directly on cheaply reversible decisions. Load the `solution-design` skill for the full method, and whenever a bug's failure class has appeared before.
-- Don't do more than is necessary.
-- Before adding a function, type, constant or command call that parses, renders, derives, resolves, retries, times out or names a fixed identity (a repository, path, address or version), search the repository for one that already does. Search by the value's nouns and by the literal or command, not by the name you intend to use. Call or extend what you find. When reviewing, apply the same search outside the diff, and treat an unexplained second implementation as a defect.
-- Keep the API surface small: package-private by default, concrete types from constructors, interfaces accepted only where substitution helps. Inline single-use pass-through helpers. Keep internal models local to their package.
+Make it possible to change a requirement correctly with limited knowledge of the rest of the system.
+
+Before changing behaviour, name the decision and find its current owner. Search by the state read, effects produced and conditions checked. Trace a real caller. A new trigger, transport or recovery path often needs the same operation.
+
+- Keep decisions that must change together under one owner. Allow repeated mechanics when sharing would couple independent components.
+- Enforce invariants where the effect is authorised. Hide sequencing, transaction boundaries and internal state callers should never need to interpret.
+- Prefer extending an owner or extracting a small decision with few dependencies. Avoid generalising around speculative callers.
+- Test the plausible wrong implementation. Check what happens if a new caller takes the shortest available path.
+- When replacing an operation, migrate affected consumers and retire obsolete paths where compatibility permits.
+
+## Fix only the path you touch
+
+Before designing a change, read the repository's open-migrations record if it exists. Use `docs/open-migrations.md` relative to the repository root unless the project specifies another location.
+
+- Repair existing code only when the change would add another copy of a decision, must pass through a decision with no single owner, or passes through a caller listed in the record.
+- Extract the owner from an existing implementation, move that implementation's callers to the owner and delete the old path. Route the new caller through it. Then stop.
+- Fix callers directly. Keep a delegating path only for compatibility or while migrating callers that cannot all move in one verifiable step.
+- Record the callers left behind. Create the record only when work remains, using the template in `incremental-refactoring`. Remove each entry when its migration is complete.
+- Leave everything else as it is. Mention problems noticed elsewhere in the report without acting on them.
+
+## Choose a workflow
+
+Load the relevant installed skill. Use only exercises that affect the decision at hand. Skip design ceremony for mechanical edits.
+
+- Start with `software-design` for every change that adds or alters behaviour.
+- Switch to `incremental-refactoring` when one of the repair conditions above applies, or use it to continue a recorded migration. Return to the change afterwards.
+- Use `architecture-review` to assess a proposed change or plan.
+- Use `architecture-discovery` only when asked for an audit. It is never part of making a change.
+
+Follow repository-specific build, test and compatibility requirements. Report consequential trade-offs, evidence and gaps in verification. Keep routine changes concise.
+
+# Code style
+
+- Keep the API surface small. Use package-private visibility by default, return concrete types from constructors and accept interfaces only where substitution helps. Inline single-use pass-through helpers. Keep internal models local to their package.
 - Names are concise and precise, and distinguish desired state, observed state, configuration and runtime state. Treat naming and visibility review comments as design feedback.
-- Code should make what it does self-evident. Comments explain intent, constraints, invariants or surprising decisions true of the current code, never history or earlier approaches. Comment any non-obvious verification, locking, ordering, idempotency or ownership constraint on side effects outside process memory.
+- Code should make what it does self-evident. Comments explain intent, constraints, invariants or surprising decisions true of the current code. Omit history and earlier approaches. Comment any non-obvious verification, locking, ordering, idempotency or ownership constraint on side effects outside process memory.
 - Separate logical phases of functions and tests with blank lines. Extract a helper only when it names a coherent operation or removes meaningful repetition.
 - Before finishing, check exports, constructor return types, single-use abstractions, naming and non-obvious invariants.
 
 # Testing
 
-Tests verify behaviour and contracts, not implementation details, and are designed to falsify specific beliefs about the solution, including beliefs in the oracle. Before writing a non-trivial test, name a plausible incorrect implementation it must reject. Never change production code to satisfy an expected value you haven't validated against the requirement. A success signal is not evidence that the intended state was reached; observe it independently where practical. Load the `test-design` skill before adding, changing or reviewing a non-trivial test.
+Test observable behaviour and contracts. Never change production code to satisfy an expected value you haven't validated against the requirement. A success signal is insufficient evidence that the intended state was reached. Observe it independently where practical. Load the `test-design` skill before adding, changing or reviewing a non-trivial test.
