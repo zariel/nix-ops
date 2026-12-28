@@ -100,7 +100,11 @@ in
 
     firefox = {
       enable = true;
-      policies.HardwareAcceleration = true;
+      languagePacks = [ "en-GB" ];
+      policies = {
+        HardwareAcceleration = true;
+        RequestedLocales = [ "en-GB" ];
+      };
       preferences = {
         # Restore the previous session on every start.
         "browser.startup.page" = 3;
@@ -108,6 +112,9 @@ in
         # counts as a crash (https://bugzilla.mozilla.org/show_bug.cgi?id=2086801).
         # Restore tabs without asking first.
         "browser.sessionstore.max_resumed_crashes" = -1;
+        # The language pack doesn't include a dictionary.
+        "spellchecker.dictionary_path" = "${pkgs.hunspellDicts.en_GB-ise}/share/hunspell";
+        "spellchecker.dictionary" = "en-GB";
       };
     };
   };
