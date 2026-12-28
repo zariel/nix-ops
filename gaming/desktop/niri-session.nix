@@ -152,6 +152,12 @@ in
         }
 
         window-rule {
+            match app-id=r#"^org\.kde\.kalk$"#
+
+            open-floating true
+        }
+
+        window-rule {
             match app-id=r#"^Alacritty$"#
 
             draw-border-with-background false
