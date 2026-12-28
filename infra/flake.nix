@@ -99,8 +99,8 @@
             disko.nixosModules.disko
           ];
         };
-        katl-test = mkSystem {
-          name = "katl-test";
+        develop = mkSystem {
+          name = "develop";
           extraModules = [ disko.nixosModules.disko ];
         };
       };
@@ -119,8 +119,8 @@
           name = "ash";
           addr = "10.1.1.55";
         };
-        katl-test = mkDeploy {
-          name = "katl-test";
+        develop = mkDeploy {
+          name = "develop";
           addr = "10.1.2.199";
         };
         builder = mkDeploy {

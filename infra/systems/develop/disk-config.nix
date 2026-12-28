@@ -20,7 +20,10 @@
           size = "100%";
           content = {
             type = "filesystem";
-            format = "xfs";
+            format = "bcachefs";
+            # The hypervisor's volume is thin, so space freed here returns to
+            # its pool only once it is discarded.
+            extraArgs = [ "--discard" ];
             mountpoint = "/";
           };
         };

@@ -8,7 +8,7 @@ let
   deploymentKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDoKtllnbPNdFQrL0LLsYx6c0mFKdmbmr4bBOIqBqO1c chris@gaming";
 in
 {
-  networking.hostName = "katl-test";
+  networking.hostName = "develop";
   networking.firewall.enable = false;
 
   boot.kernelParams = [
@@ -23,13 +23,6 @@ in
     PasswordAuthentication = false;
     KbdInteractiveAuthentication = false;
     PermitRootLogin = "prohibit-password";
-  };
-
-  # The hypervisor's volume is thin, so space freed here returns to its pool
-  # only once it is trimmed.
-  services.fstrim = {
-    enable = true;
-    interval = "daily";
   };
 
   zramSwap.enable = true;
