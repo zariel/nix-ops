@@ -1,4 +1,19 @@
 { lib, ... }:
+let
+  nfsOptions = "noatime,vers=4.2,nconnect=8,rsize=1048576,wsize=1048576";
+  shares = [
+    {
+      what = "nas.cbannister.casa:/mnt/bighorse/arr";
+      where = "/mnt/bighorse/arr";
+      mountConfig.Options = nfsOptions;
+    }
+    {
+      what = "nas.cbannister.casa:/mnt/bighorse/music";
+      where = "/mnt/music";
+      mountConfig.Options = "ro,${nfsOptions}";
+    }
+  ];
+in
 {
   imports = [ ../disk-config.nix ];
 
@@ -13,26 +28,13 @@
       "a+ /srv/steam-library/steamapps - - - - group:steam:rwx,default:group:steam:rwx,mask::rwx,default:mask::rwx"
     ];
 
-    mounts = [
-      {
-        type = "nfs";
-        mountConfig = {
-          Options = "noatime,vers=4.2,nconnect=8,rsize=1048576,wsize=1048576";
-        };
-        what = "nas.cbannister.casa:/mnt/bighorse/arr";
-        where = "/mnt/bighorse/arr";
-      }
-    ];
+    mounts = map (share: share // { type = "nfs"; }) shares;
 
-    automounts = [
-      {
-        wantedBy = [ "multi-user.target" ];
-        automountConfig = {
-          TimeoutIdleSec = "600";
-        };
-        where = "/mnt/bighorse/arr";
-      }
-    ];
+    automounts = map (share: {
+      inherit (share) where;
+      wantedBy = [ "multi-user.target" ];
+      automountConfig.TimeoutIdleSec = "600";
+    }) shares;
   };
 
   services = {
