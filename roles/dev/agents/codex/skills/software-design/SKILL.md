@@ -7,7 +7,7 @@ description: "Use when adding behaviour, changing a domain rule, designing an AP
 Start with one sentence describing the observable change. If the repository has an open-migrations record, read it for the decision involved. Trace the nearest existing operation from entry point to effect. Find the authoritative decision before committing to a design.
 
 1. Identify what must agree across callers and what may legitimately vary. Search for a competing owner even when the plan names one.
-2. For consequential boundaries compare two plausible designs, including extending the existing owner. Prefer the smallest change that removes an obligation from callers without coupling independent lifecycles.
+2. For consequential boundaries compare two plausible designs, including extending the existing owner and giving the decision an owner of its own. Prefer the smallest change that removes an obligation from callers without coupling independent lifecycles.
 3. Route the new consumer through the chosen owner. Adapt inputs at the edge. If reuse adds heavy dependencies, isolate the decision first. Revisit the plan if implementation reveals a better owner.
 4. Exercise a case that distinguishes the intended design from the tempting shortcut. Run relevant repository checks and inspect the final diff for bypasses.
 

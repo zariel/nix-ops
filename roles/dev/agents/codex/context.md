@@ -20,7 +20,8 @@ Before changing behaviour, name the decision and find its current owner. Search 
 
 - Keep decisions that must change together under one owner. Allow repeated mechanics when sharing would couple independent components.
 - Enforce invariants where the effect is authorised. Hide sequencing, transaction boundaries and internal state callers should never need to interpret.
-- Prefer extending an owner or extracting a small decision with few dependencies. Avoid generalising around speculative callers.
+- Place a decision by responsibility. A package states the decision it owns and what it leaves to others. Extend it when the new decision shares its state or invariants, or changes for the same reasons. Separate when nothing owns the decision, its interface would hide more than it exposes and ordinary edits would stay on one side. Merge a package that cannot change without its neighbour. Size prompts the question and never decides it: avoid both packages that accept any code and packages for a single helper.
+- Extract a small decision with few dependencies when callers need only that. Avoid generalising around speculative callers.
 - Test the plausible wrong implementation. Check what happens if a new caller takes the shortest available path.
 - When replacing an operation, migrate affected consumers and retire obsolete paths where compatibility permits.
 
@@ -47,7 +48,7 @@ Follow repository-specific build, test and compatibility requirements. Report co
 
 # Code style
 
-- Keep the API surface small. Use package-private visibility by default, return concrete types from constructors and accept interfaces only where substitution helps. Inline single-use pass-through helpers. Keep internal models local to their package.
+- Keep the API surface small. Use package-private visibility by default. Be liberal in what you accept and specific in what you return: accept small interfaces and return concrete types. Define each interface in the package that accepts it, with only the operations it calls. Narrow what the caller needs before naming an interface with many methods. Inline single-use pass-through helpers. Keep internal models local to their package.
 - Names are concise and precise, and distinguish desired state, observed state, configuration and runtime state. Treat naming and visibility review comments as design feedback.
 - Code should make what it does self-evident. Comments explain intent, constraints, invariants or surprising decisions true of the current code. Omit history and earlier approaches. Comment any non-obvious verification, locking, ordering, idempotency or ownership constraint on side effects outside process memory.
 - Separate logical phases of functions and tests with blank lines. Extract a helper only when it names a coherent operation or removes meaningful repetition.
