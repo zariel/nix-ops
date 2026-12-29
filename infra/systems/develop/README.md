@@ -31,7 +31,8 @@ qm create 102 --name develop --ostype l26 --machine q35 --bios ovmf \
   --efidisk0 vmdata:1,efitype=4m \
   --net0 virtio=BC:24:11:96:33:04,bridge=vmbr1,tag=20,queues=8 \
   --ide2 zfs-isos:iso/<installer>.iso,media=cdrom \
-  --boot 'order=scsi0;ide2' --agent 1 --rng0 source=/dev/urandom --onboot 1
+  --boot 'order=scsi0;ide2' --agent 1 --serial0 socket \
+  --rng0 source=/dev/urandom --onboot 1
 zfs set refreservation=none data/<scsi0 volume>
 ```
 
