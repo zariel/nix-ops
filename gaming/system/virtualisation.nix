@@ -1,30 +1,13 @@
-{ pkgs, ... }:
 {
-  virtualisation = {
-    libvirtd = {
-      enable = true;
-      qemu = {
-        package = pkgs.qemu_kvm;
-        swtpm.enable = true;
-        runAsRoot = true;
-      };
-      # Development and test VMs (Katl nodes among them) must stop cleanly at host
-      # shutdown. Resuming a suspended Kubernetes node jumps its clock past leases
-      # and certificate checks, and serial suspends make shutdown time unbounded.
-      onShutdown = "shutdown";
-      onBoot = "ignore";
-      parallelShutdown = 4;
-      shutdownTimeout = 120;
-    };
+  imports = [ ../../roles/libvirt ];
 
+  virtualisation = {
     podman = {
       enable = true;
       dockerCompat = true;
       defaultNetwork.settings.dns_enabled = true;
     };
   };
-
-  programs.virt-manager.enable = true;
 
   systemd = {
     # libvirt places every guest under machine.slice through systemd-machined.

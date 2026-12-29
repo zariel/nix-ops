@@ -6,7 +6,6 @@
     tmpfiles.rules = lib.mkAfter [
       "q /tmp 1777 root root 2d"
       "d /var/cache/ccache 0770 root nixbld -"
-      "d /var/lib/libvirt/images 0711 root root -"
       "d /var/lib/nix-remote-builder 0700 root root -"
       "d /srv/steam-library 2775 root steam -"
       "d /srv/steam-library/steamapps 2775 root steam -"
