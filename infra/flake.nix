@@ -27,6 +27,10 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    rex = {
+      url = "https://pkgs.superlogical.com/rex/nix/stable.tar.gz";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     llm-agents.url = "github:numtide/llm-agents.nix";
     codex-cli-nix = {
       url = "github:sadjow/codex-cli-nix";
@@ -123,6 +127,7 @@
             disko.nixosModules.disko
             (import ../roles/home inputs)
             (import ../roles/dev inputs)
+            { home-manager.users.chris.imports = [ inputs.rex.homeManagerModules.default ]; }
           ];
         };
       };

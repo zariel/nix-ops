@@ -1,5 +1,7 @@
 { osConfig, ... }:
 {
+  services.rex.enable = true;
+
   programs.ssh = {
     enable = true;
     enableDefaultConfig = false;
