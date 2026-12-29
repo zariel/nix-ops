@@ -2,13 +2,38 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    llm-agents = {
+      url = "github:numtide/llm-agents.nix";
+      # inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    codex-cli-nix = {
+      url = "github:sadjow/codex-cli-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    janestreet-agent-skills = {
+      url = "github:janestreet/agent_skills";
+      flake = false;
+    };
+
     catppuccin = {
       url = "github:catppuccin/nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    katl = {
+      url = "github:katl-dev/katl";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -24,7 +49,7 @@
   };
 
   outputs =
-    {
+    inputs@{
       self,
       nixpkgs,
       disko,
@@ -44,7 +69,7 @@
           specialArgs = { inherit proton-cachy; };
           modules = [
             ../roles/base
-            ../roles/dev
+            (import ../roles/dev inputs)
             sops-nix.nixosModules.sops
             ./default.nix
             disko.nixosModules.disko
