@@ -1,20 +1,12 @@
 # A host that Katl and the other repositories are developed on: chris's home,
 # the coding agents, and what VM tests and image builds need.
-#
-# The importing flake passes its own inputs, so each host pins agent versions in
-# its own lock file.
-{
-  home-manager,
-  llm-agents,
-  codex-cli-nix,
-  janestreet-agent-skills,
-  katl,
-  ...
-}:
 { pkgs, ... }:
+let
+  inputs = import ./inputs.nix;
+in
 {
   imports = [
-    home-manager.nixosModules.home-manager
+    inputs.home-manager.nixosModules.home-manager
     ./agents
     ./libvirt.nix
   ];
@@ -48,8 +40,8 @@
       ./home.nix
     ];
     extraSpecialArgs = {
-      llmAgentPackages = llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
-      inherit
+      llmAgentPackages = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
+      inherit (inputs)
         codex-cli-nix
         janestreet-agent-skills
         katl

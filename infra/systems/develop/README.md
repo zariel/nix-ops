@@ -6,11 +6,11 @@ libvirt VM tests so that they don't compete with the desktop for CPU. It is VM
 gateway also reserves that address for its MAC address, so the installer gets the
 same one over DHCP.
 
-The development setup is `roles/dev`, which `gaming` uses too. Each host pins its
-own agent versions, so update this one's with:
+The development setup is `roles/dev`, which `gaming` uses too. The role pins its
+own agent versions, so this updates them for both hosts at their next rollout:
 
 ```sh
-nix flake update --flake ./infra home-manager llm-agents codex-cli-nix katl
+nix flake update --flake ./roles/dev
 ```
 
 Logins are not managed here: sign in to `gh`, Claude Code and Codex on the host.
