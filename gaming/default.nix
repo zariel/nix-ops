@@ -5,7 +5,6 @@
     ./hardware
     ./desktop
     ./games
-    ./agents
     ./local-ai
   ];
 
@@ -31,8 +30,6 @@
       LC_TIME = "en_GB.UTF-8";
     };
   };
-
-  home-manager.backupFileExtension = "backup";
 
   system.stateVersion = "25.05";
 }

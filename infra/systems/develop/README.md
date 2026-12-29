@@ -6,6 +6,17 @@ libvirt VM tests so that they don't compete with the desktop for CPU. It is VM
 gateway also reserves that address for its MAC address, so the installer gets the
 same one over DHCP.
 
+The development setup is `roles/dev`, which `gaming` uses too. Each host pins its
+own agent versions, so update this one's with:
+
+```sh
+nix flake update --flake ./infra home-manager llm-agents codex-cli-nix katl
+```
+
+Logins are not managed here: sign in to `gh`, Claude Code and Codex on the host.
+The Katl queue watcher starts once the agents' GitHub configuration exists in
+`~/.local/state/katl-dev/gh-agents`.
+
 ## Hypervisor settings
 
 The guest needs `cpu: host` for nested KVM. Its CPU weight is half the default,

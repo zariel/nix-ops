@@ -22,10 +22,28 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # roles/dev, for develop.
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    llm-agents.url = "github:numtide/llm-agents.nix";
+    codex-cli-nix = {
+      url = "github:sadjow/codex-cli-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    janestreet-agent-skills = {
+      url = "github:janestreet/agent_skills";
+      flake = false;
+    };
+    katl = {
+      url = "github:katl-dev/katl";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    {
+    inputs@{
       self,
       nixpkgs,
       deploy-rs,
@@ -101,7 +119,10 @@
         };
         develop = mkSystem {
           name = "develop";
-          extraModules = [ disko.nixosModules.disko ];
+          extraModules = [
+            disko.nixosModules.disko
+            (import ../roles/dev inputs)
+          ];
         };
       };
 

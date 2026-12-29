@@ -1,14 +1,4 @@
 {
-  imports = [ ../../roles/libvirt ];
-
-  virtualisation = {
-    podman = {
-      enable = true;
-      dockerCompat = true;
-      defaultNetwork.settings.dns_enabled = true;
-    };
-  };
-
   systemd = {
     # libvirt places every guest under machine.slice through systemd-machined.
     # Test VMs share the machine with the desktop, so the slice gets a small

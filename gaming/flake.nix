@@ -49,16 +49,11 @@
   };
 
   outputs =
-    {
+    inputs@{
       self,
       nixpkgs,
-      home-manager,
       disko,
-      llm-agents,
-      codex-cli-nix,
-      janestreet-agent-skills,
       catppuccin,
-      katl,
       sops-nix,
       proton-cachy,
       ...
@@ -74,29 +69,16 @@
           specialArgs = { inherit proton-cachy; };
           modules = [
             ../roles/base
+            (import ../roles/dev inputs)
             sops-nix.nixosModules.sops
             ./default.nix
             disko.nixosModules.disko
             catppuccin.nixosModules.catppuccin
-            home-manager.nixosModules.home-manager
             {
-              home-manager = {
-                useGlobalPkgs = true;
-                useUserPackages = true;
-                users.chris.imports = [
-                  ../homes/chris
-                  ./home.nix
-                  catppuccin.homeModules.catppuccin
-                ];
-                extraSpecialArgs = {
-                  llmAgentPackages = llm-agents.packages.${system};
-                  inherit
-                    codex-cli-nix
-                    janestreet-agent-skills
-                    katl
-                    ;
-                };
-              };
+              home-manager.users.chris.imports = [
+                ./home.nix
+                catppuccin.homeModules.catppuccin
+              ];
             }
           ];
         };

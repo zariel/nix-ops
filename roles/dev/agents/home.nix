@@ -11,6 +11,7 @@
 }:
 let
   home = config.home.homeDirectory;
+  agentGhConfig = "${home}/.local/state/katl-dev/gh-agents";
 
   sharedContext = builtins.readFile ./codex/context.md;
   sharedSkills = {
@@ -80,12 +81,15 @@ in
     };
   };
 
+  systemd.user.sockets.katl-queue-watch.Unit.ConditionPathExists = agentGhConfig;
+
   systemd.user.services = {
     # The watcher reads GitHub as the agents do, with the agents' fine-grained
     # token rather than the maintainer's own credential.
-    katl-queue-watch.Service.Environment = [
-      "GH_CONFIG_DIR=${home}/.local/state/katl-dev/gh-agents"
-    ];
+    katl-queue-watch = {
+      Unit.ConditionPathExists = agentGhConfig;
+      Service.Environment = [ "GH_CONFIG_DIR=${agentGhConfig}" ];
+    };
 
     codex-app-server = {
       Unit = {

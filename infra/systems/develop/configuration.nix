@@ -1,15 +1,9 @@
-{
-  lib,
-  pkgs,
-  ...
-}:
+{ lib, ... }:
 let
   network = import ../../../lib/network.nix;
   deploymentKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDoKtllnbPNdFQrL0LLsYx6c0mFKdmbmr4bBOIqBqO1c chris@gaming";
 in
 {
-  imports = [ ../../../roles/libvirt ];
-
   networking = {
     hostName = "develop";
     firewall.enable = false;
@@ -45,33 +39,12 @@ in
   zramSwap.enable = true;
 
   users.users.chris = {
-    shell = pkgs.fish;
     # Terminal sessions and agents keep running between SSH logins.
     linger = true;
-    extraGroups = [
-      "libvirtd"
-      "kvm"
-    ];
     openssh.authorizedKeys.keys = lib.mkAfter [ deploymentKey ];
   };
   users.users.root.openssh.authorizedKeys.keys = lib.mkAfter [ deploymentKey ];
 
   # Remote terminal and agent tools ship prebuilt binaries.
   programs.nix-ld.enable = true;
-
-  environment.systemPackages = with pkgs; [
-    gh
-    jujutsu
-    ripgrep
-    tmux
-  ];
-
-  virtualisation = {
-    # mkosi builds run in a container.
-    podman = {
-      enable = true;
-      dockerCompat = true;
-      defaultNetwork.settings.dns_enabled = true;
-    };
-  };
 }

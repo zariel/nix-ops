@@ -19,11 +19,8 @@
         "steam"
         "video"
         "render"
-        "kvm"
-        "libvirtd"
         "dialout"
       ];
-      shell = pkgs.fish;
       packages =
         with pkgs;
         lib.mkBefore [

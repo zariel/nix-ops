@@ -37,10 +37,6 @@
     # flint
     bluez
 
-    qemu_kvm
-    go
-    libvirt
-    virt-manager
     faugus-launcher
     ddcutil
   ];
