@@ -62,6 +62,25 @@
     };
   };
 
+  # Rune’s built-in Mocha uses lavender for the interface accent.
+  xdg.configFile."rex-rune/themes/mocha-mauve.toml".text = ''
+    name = "Catppuccin Mocha (Mauve)"
+    appearance = "dark"
+    ground = "#1e1e2e"
+    sidebar = "#181825"
+    card = "#313244"
+    popover = "#313244"
+    ink = "#cdd6f4"
+    muted = "#a6adc8"
+    accent = "#cba6f7"
+    accent2 = "#89b4fa"
+    on_accent = "#1e1e2e"
+    live = "#a6e3a1"
+    warning = "#f9e2af"
+    danger = "#f38ba8"
+    terminal_selection = "#45475a"
+  '';
+
   xdg.configFile."systemd/user/app-com.mitchellh.ghostty.service.d/session.conf".text = ''
     [Unit]
     PartOf=graphical-session.target
