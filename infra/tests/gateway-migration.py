@@ -53,9 +53,14 @@ assert not owns(primary, "bond0.20")
 assert not owns(primary, "bond0.10", "10.1.1.1")
 path("10.254.0.8")
 
+# A primary that can route reclaims the VIPs within seconds. Forwarding off on
+# transit fails its health check, so the backup keeps the VIPs while the primary's
+# BGP session to the core is up.
+transit_forwarding = "/proc/sys/net/ipv4/conf/bond0.3001/forwarding"
+established = "vtysh -c 'show bgp ipv4 unicast summary json' | grep Established"
+primary.succeed(f"echo 0 > {transit_forwarding}")
 primary.succeed("ip link set bond0.3001 up")
-primary.wait_until_succeeds("vtysh -c 'show bgp ipv4 unicast summary json' | grep Established")
-primary.sleep(4)
+primary.wait_until_succeeds(established)
 assert not owns(primary, "bond0.20")
 assert not owns(primary, "bond0.10", "10.1.1.1")
 primary.succeed("ip route show 10.1.2.0/24 | grep 'dev bond0.20.*metric 100'")
@@ -64,6 +69,7 @@ primary.succeed("ping -I 10.1.2.5 -c 1 -W 2 10.1.2.10")
 primary.succeed("ping -I 10.1.1.5 -c 1 -W 2 10.1.1.6")
 primary.succeed("systemctl restart frr")
 primary.wait_for_unit("frr.service")
+primary.wait_until_succeeds(established)
 path("10.254.0.8")
 primary.wait_until_succeeds("vtysh -c 'show bgp ipv4 unicast neighbors 10.254.0.1 advertised-routes json' >/tmp/advertised.json")
 advertised = json.loads(primary.succeed("cat /tmp/advertised.json"))
@@ -96,10 +102,12 @@ def discovery(label):
 
 assert not owns(primary, "bond0.20")
 discovery("backup-vip")
+assert not owns(primary, "bond0.20")
 
-# The backup has no WAN, so the recovered primary reclaims the VIP once its
-# 180-second preempt delay expires, without a handback; it held off above.
-primary.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep '10.1.2.1/24'", timeout=240)
+# The backup has no WAN, so the primary reclaims the VIPs as soon as it can route
+# again, without a handback.
+primary.succeed(f"echo 1 > {transit_forwarding}")
+primary.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep '10.1.2.1/24'", timeout=30)
 primary.wait_until_succeeds("ip -4 addr show dev bond0.10 | grep '10.1.1.1/24'", timeout=10)
 backup.wait_until_succeeds("! ip -4 addr show dev trusted | grep -q '10.1.2.1/24'", timeout=10)
 backup.wait_until_succeeds("! ip -4 addr show dev servers | grep -q '10.1.1.1/24'", timeout=10)
