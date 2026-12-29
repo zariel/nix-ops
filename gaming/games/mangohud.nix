@@ -37,7 +37,10 @@
         "A6E3A1"
       ];
 
-      blacklist = "mpv";
+      blacklist = [
+        "mpv"
+        "rex-rune"
+      ];
       # Start with the horizontal summary and cycle only through the layouts
       # defined below: summary, detailed telemetry, and FPS-only.
       preset = [
