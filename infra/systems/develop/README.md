@@ -18,15 +18,16 @@ Logins are not managed here: sign in to `gh`, Claude Code and Codex on the host.
 The Katl queue watcher starts once the agents' GitHub configuration exists in
 `~/.local/state/katl-dev/gh-agents`.
 
-Git reaches GitHub over SSH with a key that exists only on this host, so agents can
-push and pull while nobody is logged in. It has no passphrase and can write to
-every repository the account can. After a reinstall, create a new one, add it to
-the account and delete the old one there:
+Git reaches GitHub over SSH with this host's own key, so agents can push and pull
+while nobody is logged in. The key has no passphrase and can write to every
+repository the account can. It is stored in `secrets/develop.yaml`, which the host
+decrypts with its SSH host key. A reinstall generates a new host key, so replace
+the `develop` recipient in `.sops.yaml` with its age key, then re-encrypt the file
+on `gaming` and deploy:
 
 ```sh
-ssh-keygen -t ed25519 -N "" -C chris@develop -f ~/.ssh/github
-gh auth refresh -h github.com -s admin:public_key
-gh ssh-key add ~/.ssh/github.pub --title develop
+ssh-keyscan -t ed25519 10.1.2.199 | nix run nixpkgs#ssh-to-age
+sops updatekeys secrets/develop.yaml
 ```
 
 ## Hypervisor settings

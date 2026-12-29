@@ -47,6 +47,13 @@ in
 
   home-manager.users.chris.imports = [ ./home.nix ];
 
+  sops.secrets.develop-github-key = {
+    sopsFile = ../../../secrets/develop.yaml;
+    key = "github_private_key";
+    owner = "chris";
+    mode = "0400";
+  };
+
   # An unattended first connection cannot confirm the host key.
   programs.ssh.knownHosts."github.com".publicKey =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";

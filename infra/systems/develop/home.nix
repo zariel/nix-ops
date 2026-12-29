@@ -1,4 +1,4 @@
-{ config, ... }:
+{ osConfig, ... }:
 {
   programs.ssh = {
     enable = true;
@@ -9,7 +9,7 @@
     # the login does.
     settings."github.com" = {
       User = "git";
-      IdentityFile = "${config.home.homeDirectory}/.ssh/github";
+      IdentityFile = osConfig.sops.secrets.develop-github-key.path;
       IdentitiesOnly = true;
     };
   };
