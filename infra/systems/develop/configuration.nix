@@ -1,5 +1,4 @@
 {
-  config,
   lib,
   pkgs,
   ...
@@ -9,6 +8,8 @@ let
   deploymentKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDoKtllnbPNdFQrL0LLsYx6c0mFKdmbmr4bBOIqBqO1c chris@gaming";
 in
 {
+  imports = [ ../../../roles/libvirt ];
+
   networking = {
     hostName = "develop";
     firewall.enable = false;
@@ -66,56 +67,11 @@ in
   ];
 
   virtualisation = {
-    libvirtd = {
-      enable = true;
-      qemu = {
-        package = pkgs.qemu_kvm;
-        runAsRoot = true;
-        swtpm.enable = true;
-      };
-      # Resuming a suspended Kubernetes node jumps its clock past leases and
-      # certificate checks.
-      onShutdown = "shutdown";
-      onBoot = "ignore";
-      parallelShutdown = 4;
-      shutdownTimeout = 120;
-    };
-
     # mkosi builds run in a container.
     podman = {
       enable = true;
       dockerCompat = true;
       defaultNetwork.settings.dns_enabled = true;
     };
-  };
-
-  # Katl's vmtest-run refuses to start without an active default network and
-  # storage pool. NixOS defines the network without activating it, and defines
-  # no pool.
-  systemd.services.libvirt-defaults = {
-    description = "Activate the default libvirt network and storage pool";
-    wantedBy = [ "multi-user.target" ];
-    requires = [ "libvirtd.service" ];
-    after = [ "libvirtd.service" ];
-    path = [ config.virtualisation.libvirtd.package ];
-    environment.LIBVIRT_DEFAULT_URI = "qemu:///system";
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-    };
-    script = ''
-      active() {
-        virsh "$1-list" --name | grep -qx default
-      }
-
-      virsh net-autostart default
-      active net || virsh net-start default
-
-      mkdir -p /var/lib/libvirt/images
-      virsh pool-info default >/dev/null 2>&1 ||
-        virsh pool-define-as default dir --target /var/lib/libvirt/images
-      virsh pool-autostart default
-      active pool || virsh pool-start default
-    '';
   };
 }
