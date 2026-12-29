@@ -2,8 +2,9 @@
 
 `develop` is a Katl development host. It runs Katl's image builds and nested
 libvirt VM tests so that they don't compete with the desktop for CPU. It is VM
-102 on `pve`, on the trusted VLAN, and takes `10.1.2.199` from a DHCP
-reservation keyed on its MAC address.
+102 on `pve`, on the trusted VLAN, with the static address `10.1.2.199`. The
+gateway also reserves that address for its MAC address, so the installer gets the
+same one over DHCP.
 
 ## Hypervisor settings
 
@@ -36,6 +37,21 @@ zfs set refreservation=none data/<scsi0 volume>
 
 To grow the disk, run `qm resize 102 scsi0 <size>` on `pve`, then grow the
 partition and run `bcachefs device resize` on it in the guest.
+
+## Snapshots
+
+`/home/chris` is its own bcachefs subvolume, so it can be snapshotted and
+restored separately from the system:
+
+```sh
+sudo bcachefs subvolume snapshot -r /home/chris /home/chris-<date>
+```
+
+Snapshots share the disk with the original, so they are not backups.
+
+bcachefs keeps up to 4% of the filesystem, about 40 GiB, undiscarded for journal
+rewind. The volume on `pve` can therefore stay that much larger than the data in
+the guest.
 
 ## Install
 

@@ -5,11 +5,27 @@
   ...
 }:
 let
+  network = import ../../../lib/network.nix;
   deploymentKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDoKtllnbPNdFQrL0LLsYx6c0mFKdmbmr4bBOIqBqO1c chris@gaming";
 in
 {
-  networking.hostName = "develop";
-  networking.firewall.enable = false;
+  networking = {
+    hostName = "develop";
+    firewall.enable = false;
+    useDHCP = false;
+  };
+
+  systemd.network = {
+    enable = true;
+    networks."10-lan" = {
+      matchConfig.Name = "ens* enp* eth*";
+      address = [ "10.1.2.199/24" ];
+      gateway = [ "10.1.2.1" ];
+      dns = [ network.dnsVip ];
+      domains = [ "cbannister.casa" ];
+    };
+  };
+  services.resolved.enable = true;
 
   boot.kernelParams = [
     "console=tty0"
