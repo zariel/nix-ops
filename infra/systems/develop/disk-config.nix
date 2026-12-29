@@ -35,6 +35,7 @@
       type = "bcachefs_filesystem";
       uuid = "433b6e78-fb4f-4775-9f89-73b9c6f608f2";
       mountpoint = "/";
+      extraFormatArgs = [ "--compression=lz4" ];
       # A subvolume can be snapshotted and rolled back without the system. It
       # is reached through its parent, so it needs no mount of its own.
       subvolumes."home/chris" = { };
