@@ -22,6 +22,7 @@ in
   home.packages = with pkgs; [
     wakeDisplays
     powerMenu
+    (callPackage ./rex-rune.nix { })
     xwayland-satellite
     pavucontrol
     playerctl
