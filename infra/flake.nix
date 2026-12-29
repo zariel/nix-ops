@@ -22,7 +22,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # roles/dev, for develop.
+    # roles/home and roles/dev, for develop.
     home-manager = {
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -121,6 +121,7 @@
           name = "develop";
           extraModules = [
             disko.nixosModules.disko
+            (import ../roles/home inputs)
             (import ../roles/dev inputs)
           ];
         };

@@ -21,8 +21,14 @@ in
       enable = true;
       enableDefaultConfig = false;
 
-      settings."*" = {
-        IdentityAgent = "${home}/.1password/agent.sock";
+      settings = {
+        "*".IdentityAgent = "${home}/.1password/agent.sock";
+
+        "develop develop.cbannister.casa" = {
+          HostName = "develop.cbannister.casa";
+          User = "chris";
+          ForwardAgent = true;
+        };
       };
     };
 

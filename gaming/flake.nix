@@ -69,6 +69,7 @@
           specialArgs = { inherit proton-cachy; };
           modules = [
             ../roles/base
+            (import ../roles/home inputs)
             (import ../roles/dev inputs)
             sops-nix.nixosModules.sops
             ./default.nix

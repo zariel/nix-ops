@@ -6,8 +6,9 @@ libvirt VM tests so that they don't compete with the desktop for CPU. It is VM
 gateway also reserves that address for its MAC address, so the installer gets the
 same one over DHCP.
 
-The development setup is `roles/dev`, which `gaming` uses too. Each host pins its
-own agent versions, so update this one's with:
+The development setup is `roles/dev` on top of Chris's home in `roles/home`, and
+`gaming` uses both too. Each host pins its own agent versions, so update this
+one's with:
 
 ```sh
 nix flake update --flake ./infra home-manager llm-agents codex-cli-nix katl
@@ -16,6 +17,17 @@ nix flake update --flake ./infra home-manager llm-agents codex-cli-nix katl
 Logins are not managed here: sign in to `gh`, Claude Code and Codex on the host.
 The Katl queue watcher starts once the agents' GitHub configuration exists in
 `~/.local/state/katl-dev/gh-agents`.
+
+Git reaches GitHub over SSH with a key that exists only on this host, so agents can
+push and pull while nobody is logged in. It has no passphrase and can write to
+every repository the account can. After a reinstall, create a new one, add it to
+the account and delete the old one there:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C chris@develop -f ~/.ssh/github
+gh auth refresh -h github.com -s admin:public_key
+gh ssh-key add ~/.ssh/github.pub --title develop
+```
 
 ## Hypervisor settings
 

@@ -1,10 +1,10 @@
-# A host that Katl and the other repositories are developed on: chris's home,
-# the coding agents, and what VM tests and image builds need.
+# A host that Katl and the other repositories are developed on: the coding agents,
+# and what VM tests and image builds need. It extends chris's home, so the host
+# also needs roles/home.
 #
 # The importing flake passes its own inputs, so each host pins agent versions in
 # its own lock file.
 {
-  home-manager,
   llm-agents,
   codex-cli-nix,
   janestreet-agent-skills,
@@ -14,7 +14,6 @@
 { pkgs, ... }:
 {
   imports = [
-    home-manager.nixosModules.home-manager
     ./agents
     ./libvirt.nix
   ];
@@ -26,13 +25,10 @@
     defaultNetwork.settings.dns_enabled = true;
   };
 
-  users.users.chris = {
-    shell = pkgs.fish;
-    extraGroups = [
-      "kvm"
-      "libvirtd"
-    ];
-  };
+  users.users.chris.extraGroups = [
+    "kvm"
+    "libvirtd"
+  ];
 
   environment.systemPackages = with pkgs; [
     go
@@ -40,13 +36,7 @@
   ];
 
   home-manager = {
-    useGlobalPkgs = true;
-    useUserPackages = true;
-    backupFileExtension = "backup";
-    users.chris.imports = [
-      ../../homes/chris
-      ./home.nix
-    ];
+    users.chris.imports = [ ./home.nix ];
     extraSpecialArgs = {
       llmAgentPackages = llm-agents.packages.${pkgs.stdenv.hostPlatform.system};
       inherit
