@@ -1,5 +1,9 @@
 {
   systemd = {
+    # swtpm writes root-only logs, and an emulated TPM that fails to start says
+    # why only there.
+    tmpfiles.rules = [ "A+ /var/log/swtpm - - - - u:chris:rX,d:u:chris:rX" ];
+
     # libvirt places every guest under machine.slice through systemd-machined.
     # Test VMs share the machine with the desktop, so the slice gets a small
     # share of contended CPU and IO; idle capacity stays usable. MemoryHigh
