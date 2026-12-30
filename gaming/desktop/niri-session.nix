@@ -71,7 +71,12 @@ in
             }
         }
 
-        output "Dell Inc. DELL S2725QS 8WQJ364" {
+        // The KVM exposes the same Dell over DisplayPort, limited to 4K at 60 Hz.
+        output "DP-2" {
+            off
+        }
+
+        output "HDMI-A-1" {
             mode "3840x2160@120.000"
             scale 1.5
             variable-refresh-rate
