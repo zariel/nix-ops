@@ -1,8 +1,12 @@
 { lib, pkgs, ... }:
 let
+  outputs = import ./outputs.nix;
   wakeDisplays = pkgs.callPackage ./wake-displays.nix { };
 in
 {
+  # Hide the duplicate KVM output from the boot console and every DRM session.
+  boot.kernelParams = [ "video=${outputs.kvm}:d" ];
+
   services = {
     xserver = {
       enable = true;

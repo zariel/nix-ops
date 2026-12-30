@@ -6,6 +6,9 @@
   systemd,
   gnused,
 }:
+let
+  outputs = import ./outputs.nix;
+in
 writeShellApplication {
   name = "wake-displays";
   runtimeInputs = [
@@ -18,10 +21,10 @@ writeShellApplication {
   text = ''
     gpu=0000:03:00.0
 
-    # Reading cached connector status leaves a suspended GPU asleep.
+    # The KVM can stay connected while the primary display is missing.
     display_connected() {
       local status
-      for status in /sys/bus/pci/devices/"$gpu"/drm/card*/card*-*/status; do
+      for status in /sys/bus/pci/devices/"$gpu"/drm/card*/card*-${outputs.primary}/status; do
         if [[ -r "$status" && $(< "$status") == connected ]]; then
           return 0
         fi

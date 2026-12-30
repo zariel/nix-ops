@@ -1,5 +1,6 @@
 { pkgs, osConfig, ... }:
 let
+  outputs = import ./outputs.nix;
   lockCommand = "${pkgs.systemd}/bin/systemctl --user start niri-lock.service";
   powerMenu = import ./power-menu.nix { inherit pkgs; };
   clipboardShortcut = pkgs.writeShellScript "niri-clipboard-shortcut" ''
@@ -72,11 +73,11 @@ in
         }
 
         // The KVM exposes the same Dell over DisplayPort, limited to 4K at 60 Hz.
-        output "DP-2" {
+        output "${outputs.kvm}" {
             off
         }
 
-        output "HDMI-A-1" {
+        output "${outputs.primary}" {
             mode "3840x2160@120.000"
             scale 1.5
             variable-refresh-rate
