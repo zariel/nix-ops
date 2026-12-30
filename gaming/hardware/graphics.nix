@@ -1,5 +1,42 @@
-{ lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
+  inherit (config.boot.kernelPackages) kernel;
+  amdgpu = pkgs.stdenv.mkDerivation {
+    pname = "amdgpu-frl";
+    inherit (kernel) version src;
+    patches = [ ./patches/amdgpu-hdmi-frl-final-retry.patch ];
+    nativeBuildInputs = kernel.moduleBuildDependencies;
+    preferLocalBuild = true;
+    enableParallelBuilding = true;
+    makeFlags = [
+      "-C"
+      "${kernel.dev}/lib/modules/${kernel.modDirVersion}/build"
+    ];
+    preBuild = ''
+      # amdgpu_trace.h resolves its trace include relative to include/trace.
+      makeFlagsArray+=("M=$PWD/drivers/gpu/drm/amd/amdgpu" "KCFLAGS=-I$PWD/include/trace")
+    '';
+    buildFlags = [ "modules" ];
+    installPhase = ''
+      runHook preInstall
+      modules=lib/modules/${kernel.modDirVersion}
+      driver=drivers/gpu/drm/amd/amdgpu/amdgpu.ko
+      install -Dm644 "$driver" "$out/$modules/kernel/$driver"
+      cd "$out/$modules"
+      strip --strip-debug "kernel/$driver"
+      ${lib.getExe pkgs.kmodigest} "kernel/$driver"
+      # depmod sees a replacement rather than an additional module, so the
+      # NixOS aggregator won't append its certificate automatically.
+      cat "${kernel.modules}/$modules/modules.cer" "kernel/$driver.cer" > modules.cer
+      xz --check=crc32 "kernel/$driver"
+      runHook postInstall
+    '';
+  };
   gpuProfile = pkgs.writeTextFile {
     name = "gpu-profile";
     destination = "/bin/gpu-profile";
@@ -8,6 +45,9 @@ let
   };
 in
 {
+  # Replace the in-tree module at the same path for both the initrd and stage 2.
+  boot.extraModulePackages = [ (lib.hiPrio amdgpu) ];
+
   hardware = {
     graphics = {
       enable = lib.mkDefault true;

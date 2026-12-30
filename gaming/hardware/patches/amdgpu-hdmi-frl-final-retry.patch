@@ -1,0 +1,113 @@
+From 68bbc44d8778a8df8b5976cec806cd87f565b252 Mon Sep 17 00:00:00 2001
+From: Chris Bannister <kernel@cbannister.uk>
+Date: Wed, 30 Dec 2026 22:53:27 +0000
+Subject: [PATCH] drm/amd/display: Preserve HDMI FRL training success on the
+ final retry
+
+When the HDMI link activates and the driver starts FRL training, the
+link training can take longer if the display is powered off or asleep. If
+training succeeds on the final attempt, that result is discarded and the
+driver reports that FRL training failed.
+
+On my 9070 XT connected to a Dell S2725QS, the display would not wake,
+showed a black screen and did not respond to any of its buttons. I had
+to reconnect the power cable to restore the display, which then worked
+as expected.
+
+With the default three retries,
+hdmi_frl_perform_link_training_with_retries() allows four attempts.
+It increments retry_count after each attempt and checks the limit
+before examining the result. On the fourth attempt this overwrites
+LINK_RESULT_SUCCESS with LINK_RESULT_FALLBACK.
+
+On Linux 7.4, the first three attempts timed out waiting for FLT_READY. The
+fourth passed, but the driver reported DC_FAIL_HDMI_FRL_LINK_TRAINING and
+skipped enabling FRL output.
+
+    FRL LINK TRAINING:  PASSED
+    FRL LINK TRAINING: Retry count = 4 out of 3
+    enabling link 3 failed: 19
+
+Check the training result before consuming another retry so that a
+successful final attempt enables FRL output.
+
+OpenAI Codex helped diagnose the failure, develop the reproducer and retry
+logic, and draft this changelog.
+
+Fixes: cbb8e2044b9e ("drm/amd/display: Add DC link support for FRL")
+Cc: stable@vger.kernel.org
+Signed-off-by: Chris Bannister <kernel@cbannister.uk>
+---
+ .../display/dc/link/protocols/link_hdmi_frl.c | 46 +++++++++++--------
+ 1 file changed, 27 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/gpu/drm/amd/display/dc/link/protocols/link_hdmi_frl.c b/drivers/gpu/drm/amd/display/dc/link/protocols/link_hdmi_frl.c
+index 235588174940..2bd2951b17cd 100644
+--- a/drivers/gpu/drm/amd/display/dc/link/protocols/link_hdmi_frl.c
++++ b/drivers/gpu/drm/amd/display/dc/link/protocols/link_hdmi_frl.c
+@@ -798,7 +798,6 @@ void hdmi_frl_cycle_link_on_no_timeout_rate_change(struct dc_link *link)
+ enum link_result hdmi_frl_perform_link_training_with_retries(
+ 	struct dc_link *link)
+ {
+-	enum link_result status = LINK_RESULT_UNKNOWN;
+ 	unsigned int retry_count = 0;
+ 	unsigned int max_retries = 3;
+ 
+@@ -808,27 +807,36 @@ enum link_result hdmi_frl_perform_link_training_with_retries(
+ 		max_retries = link->preferred_hdmi_frl_settings.max_retries;
+ 
+ 	/* FRL Link Training */
+-	while (status != LINK_RESULT_FALLBACK) {
+-		if (status == LINK_RESULT_SUCCESS || status == LINK_RESULT_NO_TIMEOUT) {
+-			break;
+-		} else if (status == LINK_RESULT_LOWER_LINKRATE) {
+-			FRL_INFO("FRL LINK TRAINING:  Sink requested lower link rate during link enable. \n");
+-			break;
+-		} else {
+-			if (retry_count > 0)
+-				msleep(200);
+-			status = hdmi_frl_perform_link_training(link->ddc,
+-					&link->frl_link_settings);
+-		};
+-		retry_count++;
+-		FRL_INFO("FRL LINK TRAINING: Retry count = %u out of %u\n", retry_count, max_retries);
+-		if (retry_count > max_retries) {
+-			status = LINK_RESULT_FALLBACK;
++	do {
++		enum link_result status;
++
++		if (retry_count > 0)
++			msleep(200);
++
++		status = hdmi_frl_perform_link_training(link->ddc,
++							&link->frl_link_settings);
++
++		switch (status) {
++		case LINK_RESULT_LOWER_LINKRATE:
++			FRL_INFO("FRL LINK TRAINING: Sink requested lower link rate.\n");
++			return status;
++
++		case LINK_RESULT_SUCCESS:
++		case LINK_RESULT_NO_TIMEOUT:
++		case LINK_RESULT_FALLBACK:
++			return status;
++
++		case LINK_RESULT_TIMEOUT:
++		case LINK_RESULT_UNKNOWN:
+ 			break;
+ 		}
+-	}
+ 
+-	return status;
++		FRL_INFO("FRL LINK TRAINING: Retry count = %u out of %u\n",
++			 retry_count, max_retries);
++		retry_count++;
++	} while (retry_count <= max_retries);
++
++	return LINK_RESULT_FALLBACK;
+ }
+ 
+ enum link_result hdmi_frl_perform_link_training_with_fallback(
+-- 
+2.56.1
+
