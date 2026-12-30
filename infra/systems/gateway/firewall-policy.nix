@@ -781,6 +781,13 @@ in
         comment = "DNS servers";
       }
     ];
+    trusted.to.automation = [
+      (tcp {
+        daddr = builtins.elemAt (import ./reservations.nix).automation.ulanzi 1;
+        dport = 80;
+        comment = "Ulanzi AWTRIX web interface";
+      })
+    ];
     trusted.to.av = [ accept ];
     trusted.to.lan = [ accept ];
     trusted.to.local = [
