@@ -30,6 +30,15 @@
     "libvirtd"
   ];
 
+  nixpkgs.overlays = [
+    (_final: prev: {
+      qemu_kvm = prev.qemu_kvm.overrideAttrs (old: {
+        # https://lists.nongnu.org/archive/html/qemu-devel/2026-12/msg03171.html
+        patches = old.patches ++ [ ./qemu-aio-posix-rearm-io-uring.patch ];
+      });
+    })
+  ];
+
   environment.systemPackages = with pkgs; [
     go
     qemu_kvm
