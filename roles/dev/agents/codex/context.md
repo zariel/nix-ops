@@ -48,6 +48,7 @@ Follow repository-specific build, test and compatibility requirements. Report co
 
 # Code style
 
+- Load the `modern-go` skill before writing, changing or reviewing Go code, including tests and benchmarks.
 - Keep the API surface small. Use package-private visibility by default. Be liberal in what you accept and specific in what you return: accept small interfaces and return concrete types. Define each interface in the package that accepts it, with only the operations it calls. Narrow what the caller needs before naming an interface with many methods. Inline single-use pass-through helpers. Keep internal models local to their package.
 - Names are concise and precise, and distinguish desired state, observed state, configuration and runtime state. Treat naming and visibility review comments as design feedback.
 - Code should make what it does self-evident. Comments explain intent, constraints, invariants or surprising decisions true of the current code. Omit history and earlier approaches. Comment any non-obvious verification, locking, ordering, idempotency or ownership constraint on side effects outside process memory.

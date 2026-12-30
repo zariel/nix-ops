@@ -18,6 +18,7 @@ let
     architecture-discovery = ./codex/skills/architecture-discovery;
     architecture-review = ./codex/skills/architecture-review;
     incremental-refactoring = ./codex/skills/incremental-refactoring;
+    modern-go = ./codex/skills/modern-go;
     socratic-tutor = "${janestreet-agent-skills}/socratic-tutor";
     software-design = ./codex/skills/software-design;
     test-design = ./codex/skills/test-design.md;
