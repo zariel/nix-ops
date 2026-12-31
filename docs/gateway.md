@@ -8,9 +8,9 @@ Selected live addresses and firewall rules were verified over SSH on 2026-11-14.
 The live configuration takes precedence when preparing cutover.
 No installation or activation is performed by adding this host.
 
-Run gateway development and validation commands in the intended `nixos-gateway`
-workspace. Use `jj status` and `jj log -r '@ | nixos-gateway'` to confirm its
-base before building.
+The gateway is developed on `main`; the earlier `nixos-gateway` branch is merged
+and no longer used. Use `jj status` and `jj log -r '@ | main'` to confirm a
+workspace's base before building.
 
 The NixOS replacement retains VyOS's VRRP identities for Trusted and Servers.
 Trusted keeps permanent `10.1.2.5/32`, floating `10.1.2.1/24`, backup peer
@@ -77,8 +77,9 @@ so Kea can reopen its sockets on the new device.
 
 `link-configured@<interface>` units report that networkd has configured an interface.
 They are not bound to networkd, so a networkd restart leaves them and their consumers
-running. Each VLAN and wan0 has a device-bound instance that starts and stops with its
-device. keepalived, Kea, bind, kea-dhcp-ddns, chronyd, node-exporter, matchbox and
+running. Each VLAN, access bridge and wan0 has a device-bound instance that starts and
+stops with its device. wan0 is renamed in the initrd, before stage 2 can see its device
+appear, so networkd's start also starts the units bound to wan0. keepalived, Kea, bind, kea-dhcp-ddns, chronyd, node-exporter, matchbox and
 atftpd only `Wants=` and `After=` the instances they need. keepalived starts from
 multi-user.target.
 
@@ -283,7 +284,9 @@ Preserve `/var/lib/bind` on all four machines, `/var/lib/kea` on the gateway,
 and the gateway's SSH host identity used for SOPS decryption across reinstalls.
 Retain the encrypted secret files and access to the administrator decryption
 identity. Initial zone files are seeded only when absent; ordinary deployment
-and restarts retain live data and journals.
+and restarts retain live data and journals. Serials are Unix times, as on VyOS,
+both in the seeds and after each update, because the DNS VMs ignore a zone whose
+serial is behind their copy.
 
 To rotate the TSIG secret, edit `secrets/gateway-ddns.yaml` with SOPS and deploy
 the gateway. Store a base64-encoded 32-byte random value under `tsig_secret`.
@@ -562,6 +565,14 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   including WireGuard peers, may reach every ROON device. Only `_musc._tcp` is
   reflected from ROON, to Trusted; unlike VyOS's shared Avahi allow-list, ROON
   neither receives nor emits the Apple, printing, Thread or Matter services.
+- AV (VLAN 40), the OTBR network (VLAN 1100) and the Matter controllers (VLAN 1101)
+  extend to the Kubernetes nodes as on VyOS. `br40`, `br1100` and `br1101` each join
+  the physical VLAN to one point-to-point VXLAN per node, between the gateway's
+  `10.254.254.1` and the node's transit address. The bridges hold the addresses, zones,
+  DHCP, router advertisements, multicast queriers and mDNS reflection.
+  `access-vxlan.nix` names the VLANs and nodes and decides which interface serves a
+  VLAN; the VNI is the VLAN ID times 100 plus the node's index. The firewall admits
+  UDP 4789 only between those addresses.
 - DNS interception redirects IPv4 trusted, AV and WireGuard requests to
   `10.254.253.53`, exempting both IPv4 DNS VIPs. IPv6 DNS interception is removed.
   Trusted and AV WAN policy blocks TCP and UDP port 853 for both families.

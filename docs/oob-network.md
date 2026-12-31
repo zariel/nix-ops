@@ -200,7 +200,7 @@ would have given VyOS a second connected route for VLAN 100's prefix on the
 wrong wire, so the address was removed on 2026-11-22. VyOS gets no OOB address
 and keeps `eth4` disabled although it is cabled: it is the system being
 replaced, and a rollback to it uses PiKVM. The NixOS
-gateway (`infra/systems/gateway` on the `nixos-gateway` branch) configures `rescue0`
+gateway (`infra/systems/gateway`) configures `rescue0`
 as described here.
 
 ## NetBox records
@@ -233,8 +233,8 @@ workspace at `docs/oob-rollout.md`. In outline:
    remove its DHCP reservation and gateway rules.
 4. **Avocent.** Address it from its console port, cable it to the Netgear and
    its serial ports to the ICX consoles.
-5. **Gateway NIC.** Remove `10.1.0.1/24` from VyOS `eth4`, add `vrf-oob` on
-   `nixos-gateway`, with `rescue0` already cabled to the Netgear and disabled on VyOS until cutover.
+5. **Gateway NIC.** Remove `10.1.0.1/24` from VyOS `eth4`, add `vrf-oob` to
+   the NixOS gateway, with `rescue0` already cabled to the Netgear and disabled on VyOS until cutover.
 
 Move one device at a time (PiKVM and the TESmart count as one), confirm with
 the operator what is cabled to each Beefchunk port before changing it, make the
