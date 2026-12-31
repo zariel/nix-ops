@@ -26,9 +26,9 @@ let
   # nothing is reflected the other way.
   threadMatter = [
     "bond0.20"
-    "bond0.40"
-    "bond0.1100"
-    "bond0.1101"
+    "br40"
+    "br1100"
+    "br1101"
   ];
   discovery = [
     {
@@ -36,7 +36,7 @@ let
       # accessories and AirPlay receivers on AV. They need AirPlay
       # return connections to Trusted, so service discovery stays one way.
       clients = [ "bond0.20" ];
-      devices = [ "bond0.40" ];
+      devices = [ "br40" ];
       services = [
         "_hap._tcp"
         "_hap._udp"
@@ -68,8 +68,8 @@ let
     }
   ];
   ipv6Only = [
-    "bond0.1100"
-    "bond0.1101"
+    "br1100"
+    "br1101"
   ];
   # netflector takes one mDNS entry per direction, so grants sharing a client
   # and device VLAN merge their services.
@@ -117,7 +117,7 @@ let
   };
   reflectors = mdnsReflectors // {
     roon-discovery = roonDiscovery "bond0.20";
-    av-roon-discovery = roonDiscovery "bond0.40";
+    av-roon-discovery = roonDiscovery "br40";
   };
   netflector = pkgs.callPackage ../../../packages/netflector/package.nix { };
   # netflector exits if an interface is absent at startup, so the reflector is

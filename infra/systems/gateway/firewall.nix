@@ -79,10 +79,8 @@ let
           + "jump ${flow.chain}"
         )
     ) flows;
-  # Only the LAN VLANs that Kea serves may receive DHCPv4 requests.
-  dhcpInterfaces = lib.filter (lib.hasPrefix "bond0.") (
-    config.services.kea.dhcp4.settings.interfaces-config.interfaces or [ ]
-  );
+  # Only the interfaces that Kea serves may receive DHCPv4 requests.
+  dhcpInterfaces = config.services.kea.dhcp4.settings.interfaces-config.interfaces or [ ];
   # Shared by the units that load the packet filter.
   filterUnitSandbox = (import ./sandbox.nix) // {
     CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
@@ -335,7 +333,7 @@ in
             ${lib.optionalString (
               dhcpInterfaces != [ ]
             ) "oifname ${interfaces dhcpInterfaces} udp sport 67 udp dport 68 accept"}
-            oifname { "bond0.20", "bond0.40" } meta l4proto ipv6-icmp accept
+            oifname { "bond0.20", "br40" } meta l4proto ipv6-icmp accept
             # Kernel log collector is routed through transit, not the servers VLAN.
             oifname "bond0.3001" ip daddr 10.45.0.2 tcp dport 6001 accept
             ${dispatch "output"}
@@ -346,9 +344,9 @@ in
           }
           chain prerouting {
             type nat hook prerouting priority dstnat; policy accept;
-            iifname { "bond0.20", "bond0.40", "wg01" } ip daddr != @dns_vips meta l4proto { tcp, udp } th dport 53 counter dnat ip to 10.254.253.53
+            iifname { "bond0.20", "br40", "wg01" } ip daddr != @dns_vips meta l4proto { tcp, udp } th dport 53 counter dnat ip to 10.254.253.53
             # Management NTP interception applies to VLAN 100.
-            iifname { "bond0.100", "bond0.10", "bond0.20", "bond0.40", "wg01" } ip daddr != @ntp_servers udp dport 123 counter dnat ip to ${addresses.ntp}
+            iifname { "bond0.100", "bond0.10", "bond0.20", "br40", "wg01" } ip daddr != @ntp_servers udp dport 123 counter dnat ip to ${addresses.ntp}
             iifname "wan0" tcp dport 50413 counter dnat ip to 10.45.0.24:50413
           }
           chain postrouting {

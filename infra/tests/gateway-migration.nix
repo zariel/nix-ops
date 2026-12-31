@@ -235,7 +235,12 @@ pkgs.testers.runNixOSTest {
           };
           "10-loopback" = {
             matchConfig.Name = "lo";
-            address = [ "10.254.253.53/32" ];
+            # The DNS VIP and the VXLAN endpoints of the first two Kubernetes nodes.
+            address = [
+              "10.254.253.53/32"
+              "10.254.1.1/32"
+              "10.254.1.3/32"
+            ];
           };
         };
       };
@@ -253,6 +258,8 @@ pkgs.testers.runNixOSTest {
            neighbor 10.254.0.8 timers 1 3
            address-family ipv4 unicast
             network 10.254.253.53/32
+            network 10.254.1.1/32
+            network 10.254.1.3/32
            exit-address-family
           exit
         '';

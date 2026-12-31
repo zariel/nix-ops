@@ -58,7 +58,7 @@ pkgs.testers.runNixOSTest {
               tcp dport 65000 counter accept
             }
           '';
-          # The list option merges with the production addresses on bond0.40.
+          # The list option merges with the production addresses on br40.
           systemd.network.networks."40-vlan40".address = [ "10.1.3.200/32" ];
           # A second VIP on TRUSTED: keepalived adds it on the switch and removes it on rollback.
           services.keepalived.vrrpInstances.TRUSTED.virtualIps = [

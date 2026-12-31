@@ -92,7 +92,7 @@ lan.wait_until_succeeds("grep -q alive /tmp/held.log")
 
 # T9: a routine deploy changes many things and disturbs nothing else. Units keep their InvocationIDs,
 # no link goes down or loses an address, and a ping through NAT loses at most one packet.
-links = ("wan0", "bond0.10", "bond0.20", "bond0.30", "bond0.40", "bond0.60", "bond0.100", "bond0.3001")
+links = ("wan0", "bond0.10", "bond0.20", "bond0.30", "br40", "bond0.60", "bond0.100", "bond0.3001")
 units = [
     "keepalived.service",
     "frr.service",
@@ -134,7 +134,7 @@ assert "STATE" not in journal_since(gateway, "keepalived.service", next_cursor)
 
 # The next generation's extra addresses and FRR network statement are applied.
 gateway.wait_until_succeeds("ip -4 addr show dev bond0.20 | grep -F 10.1.2.254", timeout=30)
-gateway.succeed("ip -4 addr show dev bond0.40 | grep -F 10.1.3.200")
+gateway.succeed("ip -4 addr show dev br40 | grep -F 10.1.3.200")
 lan.wait_until_succeeds("vtysh -c 'show ip route 192.0.2.1/32' | grep -F 10.254.0.0", timeout=60)
 
 # Magic rollback reactivates the previous generation the same way, and removes what the next generation added.

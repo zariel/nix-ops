@@ -1,6 +1,17 @@
 { config, lib, ... }:
 let
   ipv6WanEnabled = import ./wan-ipv6.nix;
+  accessVxlan = import ./access-vxlan.nix;
+  # One VNI per node keeps the tunnels separate ports, so the bridge can forward
+  # between nodes: VLAN ID times 100 plus the node's index.
+  accessTunnels = lib.concatMap (
+    id:
+    lib.imap0 (index: node: rec {
+      inherit id node;
+      vni = lib.toInt id * 100 + index;
+      name = "vxlan${toString vni}";
+    }) accessVxlan.nodes
+  ) accessVxlan.vlans;
   vlans = {
     "10" = {
       addresses = [ "10.1.1.5/32" ];
@@ -199,7 +210,42 @@ in
         };
         vlanConfig.Id = lib.toInt id;
       }
-    ) vlans;
+    ) vlans
+    // lib.listToAttrs (
+      map (
+        id:
+        lib.nameValuePair "30-br${id}" {
+          netdevConfig = {
+            Name = "br${id}";
+            Kind = "bridge";
+            # Fixed, so the link-local address does not depend on which port joins first.
+            MACAddress = macs.lan0;
+            MTUBytes = toString vlans.${id}.mtu;
+          };
+          # Matter, Thread and mDNS multicast must reach every port.
+          bridgeConfig.MulticastSnooping = false;
+        }
+      ) accessVxlan.vlans
+      ++ map (
+        tunnel:
+        lib.nameValuePair "30-${tunnel.name}" {
+          netdevConfig = {
+            Name = tunnel.name;
+            Kind = "vxlan";
+            # Transit's 9000-byte MTU leaves room for the encapsulation.
+            MTUBytes = toString vlans.${tunnel.id}.mtu;
+          };
+          vxlanConfig = {
+            VNI = tunnel.vni;
+            Local = accessVxlan.gateway;
+            Remote = tunnel.node;
+            DestinationPort = accessVxlan.port;
+            # Follows the routed transit rather than one underlying link.
+            Independent = true;
+          };
+        }
+      ) accessTunnels
+    );
     networks = {
       "10-loopback" = {
         matchConfig.Name = "lo";
@@ -312,13 +358,35 @@ in
           LinkLocalAddressing = "no";
         };
       };
-
     }
+    // lib.listToAttrs (
+      map
+        (
+          port:
+          lib.nameValuePair "35-port-${port.name}" {
+            matchConfig.Name = port.name;
+            networkConfig = {
+              Bridge = "br${port.id}";
+              ConfigureWithoutCarrier = true;
+              LinkLocalAddressing = "no";
+              IPv6AcceptRA = false;
+            };
+            linkConfig.RequiredForOnline = "no";
+          }
+        )
+        (
+          map (id: {
+            inherit id;
+            name = "bond0.${id}";
+          }) accessVxlan.vlans
+          ++ accessTunnels
+        )
+    )
     // lib.mapAttrs' (
       id: vlan:
       lib.nameValuePair "40-vlan${id}" (
         {
-          matchConfig.Name = "bond0.${id}";
+          matchConfig.Name = accessVxlan.interfaceFor id;
           address = builtins.filter (a: !(lib.hasInfix ":" a)) vlan.addresses;
           # A tentative duplicate-address-detection address would block the link
           # from counting as configured.

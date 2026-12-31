@@ -144,6 +144,42 @@ client.succeed("ip -n thread -6 addr add fe80::dead/64 dev peer nodad")
 def advertise(namespace="thread", source="fe80::892:17ff:febd:446e", lifetime=120, mac=""):
     client.succeed(f"ip netns exec {namespace} python /etc/gateway-matter.py ra peer {source} {lifetime} {mac}")
 
+# The access VLANs extend to the Kubernetes nodes by VXLAN. Each node reaches the
+# gateway, devices on the physical VLAN and the other nodes as one segment.
+client.succeed("ip -n av addr add 10.1.3.77/24 dev peer")
+for vlan, prefix, physical in (
+    (40, "fd74:f571:d3bd:40", "fd74:f571:d3bd:40::2"),
+    (1100, "fd74:f571:d3bd:1060", "fd74:f571:d3bd:1060::2"),
+    (1101, "fd74:f571:d3bd:1061", "fd74:f571:d3bd:1061::2"),
+):
+    for index, vtep in ((0, "10.254.1.1"), (1, "10.254.1.3")):
+        pod = f"pod{vlan}n{index}"
+        # udev would derive the same MAC for every link of this name.
+        mac = f"02:00:00:{vlan // 100:02x}:{vlan % 100:02x}:0{index}"
+        core.succeed(
+            f"ip netns add {pod}; ip link add vx address {mac} type vxlan id {vlan}0{index} local {vtep} remote 10.254.254.1 dstport 4789; "
+            f"ip link set vx netns {pod} name peer mtu 1500; ip -n {pod} link set peer up; "
+            f"ip -n {pod} -6 addr add {prefix}::a{index}/64 dev peer nodad"
+        )
+        for target in (f"{prefix}::1", physical):
+            core.wait_until_succeeds(f"ip netns exec {pod} ping -6 -c 1 -W 2 {target}", timeout=30)
+    core.wait_until_succeeds(f"ip netns exec pod{vlan}n0 ping -6 -c 1 -W 2 {prefix}::a1", timeout=30)
+core.succeed("ip -n pod40n0 addr add 10.1.3.78/24 dev peer")
+for target in ("10.1.3.1", "10.1.3.77"):
+    core.wait_until_succeeds(f"ip netns exec pod40n0 ping -c 1 -W 2 {target}", timeout=30)
+
+# Only the nodes may use the tunnels: the same frames from another transit host are
+# dropped. The gateway would answer the real node either way, so observe whether the
+# sender's ARP request reached the AV device, as the node's did.
+client.succeed("ip -n av neigh show 10.1.3.78 | grep -q lladdr")
+core.succeed(
+    # One host cannot hold two tunnels with the same VNI.
+    "ip -n pod40n0 link delete peer; ip netns add forged; ip link add vx address 02:00:00:00:28:ff type vxlan id 4000 local 10.254.253.53 remote 10.254.254.1 dstport 4789; "
+    "ip link set vx netns forged name peer; ip -n forged link set peer up; ip -n forged addr add 10.1.3.79/24 dev peer"
+)
+core.fail("ip netns exec forged ping -c 3 -W 2 10.1.3.77")
+client.succeed("test -z \"$(ip -n av neigh show 10.1.3.79)\"")
+
 # A forged RA cannot supply a route, even with the correct OTBR link-local address.
 advertise(mac="0a:92:17:bd:44:6f")
 primary.sleep(1)
@@ -152,16 +188,16 @@ advertise(source="fe80::dead")
 primary.sleep(1)
 primary.succeed("test -z \"$(ip -6 route show fd42:dfb5:24e4:1::/64)\"")
 advertise()
-primary.wait_until_succeeds("ip -6 route show fd42:dfb5:24e4:1::/64 | grep 'via fe80::892:17ff:febd:446e dev bond0.1100'")
+primary.wait_until_succeeds("ip -6 route show fd42:dfb5:24e4:1::/64 | grep 'via fe80::892:17ff:febd:446e dev br1100'")
 primary.succeed("test -z \"$(ip -6 route show default)\"; test -z \"$(ip -6 route show fd00:dead::/64)\"; test -z \"$(ip -6 route show fd00:beef::/64)\"")
 primary.succeed("test -z \"$(ip -6 route show fd42:dfb5:24e4::/48)\"")
-primary.fail("ip -6 addr show dev bond0.1100 | grep fd00:dead")
-primary.succeed("test $(cat /sys/class/net/bond0.1100/mtu) = 1500")
+primary.fail("ip -6 addr show dev br1100 | grep fd00:dead")
+primary.succeed("test $(cat /sys/class/net/br1100/mtu) = 1500")
 
 # Router advertisements on the old AV path never establish Thread routing.
 advertise("av", mac="0a:92:17:bd:44:6e")
-primary.succeed("ip -6 route show fd42:dfb5:24e4:1::/64 | grep bond0.1100")
-primary.fail("ip -6 route show fd42:dfb5:24e4:1::/64 | grep bond0.40")
+primary.succeed("ip -6 route show fd42:dfb5:24e4:1::/64 | grep br1100")
+primary.fail("ip -6 route show fd42:dfb5:24e4:1::/64 | grep br40")
 
 # UDP uses dynamically advertised Matter ports, scoped by endpoint and prefix.
 for namespace, address in (
@@ -193,10 +229,10 @@ client.fail("ip netns exec matter python /etc/gateway-matter.py probe fd42:dfb5:
 advertise(lifetime=0)
 primary.wait_until_succeeds("test -z \"$(ip -6 route show fd42:dfb5:24e4:1::/64)\"")
 advertise()
-primary.wait_until_succeeds("ip -6 route show fd42:dfb5:24e4:1::/64 | grep bond0.1100")
-primary.succeed("networkctl reconfigure bond0.1100")
+primary.wait_until_succeeds("ip -6 route show fd42:dfb5:24e4:1::/64 | grep br1100")
+primary.succeed("networkctl reconfigure br1100")
 advertise()
-primary.wait_until_succeeds("ip -6 route show fd42:dfb5:24e4:1::/64 | grep bond0.1100")
+primary.wait_until_succeeds("ip -6 route show fd42:dfb5:24e4:1::/64 | grep br1100")
 
 primary.wait_for_unit("discovery-reflector.service")
 matter = "python /etc/gateway-matter.py"
@@ -232,3 +268,23 @@ client.fail("grep -q _airplay /tmp/trusted-mdns4")
 primary.succeed("systemctl restart discovery-reflector; networkctl reload")
 primary.wait_for_unit("discovery-reflector.service")
 primary.fail("journalctl -b -u systemd-networkd -u frr --no-pager | grep -E 'Unknown (key|section|command)|Failed to parse|Invalid configuration'")
+
+# The test's virtual switch drops frames over 1500 bytes, so full-size access frames
+# are checked last, with a node behind a local link in place of the transit VLAN.
+primary.succeed("test $(cat /sys/class/net/bond0.3001/mtu) -ge 1550")
+# networkd would recreate the VLAN, and units that want networkd would start it again.
+primary.succeed("systemctl mask --runtime systemd-networkd.service")
+primary.execute("systemctl stop 'systemd-networkd*.socket' systemd-networkd.service")
+primary.wait_until_fails("systemctl is-active systemd-networkd.service", timeout=30)
+primary.succeed(
+    "ip link delete bond0.3001; ip netns add node; "
+    "ip link add bond0.3001 mtu 9000 type veth peer name transit mtu 9000 netns node; "
+    "ip link set bond0.3001 up; ip addr add 10.254.0.0/31 dev bond0.3001; ip -n node link set lo up; ip -n node link set transit up; "
+    "ip -n node addr add 10.254.0.1/31 dev transit; ip -n node addr add 10.254.1.1/32 dev lo; "
+    "ip -n node route add 10.254.254.1 via 10.254.0.0; "
+    "ip -n node link add pod address 02:00:00:00:28:00 mtu 1500 type vxlan id 4000 local 10.254.1.1 remote 10.254.254.1 dstport 4789; "
+    "ip -n node link set pod up; ip -n node -6 addr add fd74:f571:d3bd:40::a0/64 dev pod nodad"
+)
+primary.succeed("ip route replace 10.254.1.1/32 via 10.254.0.1")
+primary.wait_until_succeeds("ip netns exec node ping -6 -c 1 -W 2 fd74:f571:d3bd:40::1", timeout=30)
+primary.succeed("ip netns exec node ping -6 -M do -s 1452 -c 1 -W 2 fd74:f571:d3bd:40::1")

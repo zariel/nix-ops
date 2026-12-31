@@ -79,7 +79,7 @@ pkgs.testers.runNixOSTest {
     links.wait_until_succeeds("ip -d link show bond0.3001 | grep 'id 3001'", timeout=30)
     # ROON is IPv4-only, unlike AV on the same bond.
     links.wait_until_succeeds("ip -4 addr show dev bond0.60 | grep 10.1.4.1/24", timeout=30)
-    links.wait_until_succeeds("ip -6 addr show dev bond0.40 | grep fe80::", timeout=30)
+    links.wait_until_succeeds("ip -6 addr show dev br40 | grep fe80::", timeout=30)
     links.succeed("test -z \"$(ip -6 addr show dev bond0.60)\"; test \"$(cat /proc/sys/net/ipv6/conf/bond0.60/forwarding)\" = 0")
     links.succeed("grep 802.3ad /sys/class/net/bond0/bonding/mode")
     links.succeed("test -z \"$(ip -o link show | grep 'bond0.140')\"")
@@ -119,7 +119,7 @@ pkgs.testers.runNixOSTest {
     client("trusted", "bond0.20", "10.1.2.1", "10.1.2.11")
     client("automation", "bond0.50", "10.1.50.1", "10.1.50.19")
     client("untrusted", "bond0.31", "10.1.31.1", "10.1.31.10")
-    client("av", "bond0.40", "10.1.3.1", "10.1.3.14")
+    client("av", "br40", "10.1.3.1", "10.1.3.14")
     client("roon", "bond0.60", "10.1.4.1", "10.1.4.10")
     client("guest", "bond0.30", "192.168.2.1", "192.168.2.11")
     client("servers", "bond0.10", "10.1.1.1", "10.1.1.31")
@@ -295,7 +295,7 @@ pkgs.testers.runNixOSTest {
     # Keep fixture prefixes distinct from the harness eth1 subnet (2001:db8:1::/64).
     for zone, interface, prefix in (
         ("trusted", "bond0.20", "fd00:20"),
-        ("av", "bond0.40", "fd00:40"),
+        ("av", "br40", "fd00:40"),
         ("roon", "bond0.60", "fd00:60"),
         ("guest", "bond0.30", "fd00:30"),
         ("servers", "bond0.10", "fd00:10"),
@@ -318,7 +318,7 @@ pkgs.testers.runNixOSTest {
     # The mDNS reflector uses packet sockets, so the firewall keeps no mDNS
     # allowances: unicast from port 5353 is filtered like any other UDP.
     # Keep fixture prefixes distinct from the harness eth1 subnet (2001:db8:1::/64).
-    for zone, interface, prefix in (("thread", "bond0.1100", "fd00:1100"), ("matter", "bond0.1101", "fd00:1101")):
+    for zone, interface, prefix in (("thread", "br1100", "fd00:1100"), ("matter", "br1101", "fd00:1101")):
         router.succeed(f"ip netns add {zone}; ip link add {interface} type veth peer name peer; ip link set peer netns {zone}; ip link set {interface} up")
         router.succeed(f"ip -n {zone} link set lo up; ip -n {zone} link set peer up")
         router.succeed(f"ip -6 addr add {prefix}::1/64 dev {interface} nodad; ip -n {zone} -6 addr add {prefix}::2/64 dev peer nodad")

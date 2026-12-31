@@ -3,6 +3,7 @@ let
   addresses = (import ../../../roles/gateway-services/settings.nix).addresses;
   dhcpDns = import ../../../roles/dhcp-dns/settings.nix { inherit lib; };
   network = import ../../../lib/network.nix;
+  accessVxlan = import ./access-vxlan.nix;
   remote = builtins.elemAt (import ./reservations.nix).av.ufc-remote 1;
   rock = builtins.elemAt (import ./reservations.nix).roon.rock 1;
   bluesoundPlayers = map (reservation: builtins.elemAt reservation 1) (
@@ -41,10 +42,10 @@ let
     guest = [ "bond0.30" ];
     untrusted = [ "bond0.31" ];
     automation = [ "bond0.50" ];
-    av = [ "bond0.40" ];
+    av = [ "br40" ];
     roon = [ "bond0.60" ];
-    thread = [ "bond0.1100" ];
-    matter = [ "bond0.1101" ];
+    thread = [ "br1100" ];
+    matter = [ "br1101" ];
     transit = [ "bond0.3001" ];
   };
   # Exclude IPv4-only VLANs from generic IPv6 permissions.
@@ -210,11 +211,7 @@ in
       "10.1.1.32"
       "10.1.1.41"
     ];
-    k8s_nodes = addressSet [
-      "10.254.1.1"
-      "10.254.1.3"
-      "10.254.1.5"
-    ];
+    k8s_nodes = addressSet accessVxlan.nodes;
     storage = addressSet [ "10.254.1.101" ];
     airplay_sources = addressSet [
       "10.1.2.11"
@@ -449,6 +446,12 @@ in
         saddr = "10.254.0.0";
         comment = "BGP";
       })
+      (udp {
+        daddr = setRef "k8s_nodes";
+        dport = accessVxlan.port;
+        saddr = accessVxlan.gateway;
+        comment = "Cluster access VXLAN";
+      })
     ];
     local.to.trusted = [
       {
@@ -657,6 +660,12 @@ in
         dport = 69;
         saddr = "10.254.0.0/24";
         comment = "TFTP";
+      })
+      (udp {
+        daddr = accessVxlan.gateway;
+        dport = accessVxlan.port;
+        saddr = setRef "k8s_nodes";
+        comment = "Cluster access VXLAN";
       })
     ];
     transit.to.servers = [

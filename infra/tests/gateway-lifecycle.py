@@ -143,7 +143,7 @@ consumers = [
     "discovery-reflector.service",
     "gateway-cake.service",
     "gateway-wan.service",
-] + [f"link-configured@{i}.service" for i in ("lo", "bond0.10", "bond0.20", "bond0.30", "bond0.40", "bond0.60", "bond0.100", "bond0.3001", "wan0")]
+] + [f"link-configured@{i}.service" for i in ("lo", "bond0.10", "bond0.20", "bond0.30", "br40", "bond0.60", "bond0.100", "bond0.3001", "wan0")]
 consumer_ids = invocation_ids(gateway, consumers)
 
 forwarding_expected = {
@@ -188,12 +188,12 @@ reflector_before = invocation_ids(gateway, [reflector])[reflector]
 flap_consumer_ids = invocation_ids(gateway, flap_consumers)
 
 assert active(reflector), reflector
-gateway.succeed("ip link delete bond0.1101")
+gateway.succeed("ip link delete bond0.60")
 gateway.wait_until_succeeds(f"! systemctl is-active {reflector}", timeout=30)
 
 # A missing device can time out the start job before netflector runs. Its
 # device-triggered start must recover even after that dependency failure.
-missing_device = "sys-subsystem-net-devices-bond0.1101.device"
+missing_device = "sys-subsystem-net-devices-bond0.60.device"
 override_unit(gateway, missing_device, "[Unit]\nJobTimeoutSec=3s\n", {"JobTimeoutUSec": "3s"})
 try:
     gateway.fail(f"timeout --preserve-status 15 systemctl start {reflector}")
@@ -202,10 +202,10 @@ finally:
     gateway.succeed(f"rm -rf /run/systemd/system.control/{missing_device}.d; systemctl daemon-reload")
 
 gateway.succeed("networkctl reconfigure bond0")
-gateway.wait_until_succeeds("ip link show bond0.1101", timeout=60)
+gateway.wait_until_succeeds("ip link show bond0.60", timeout=60)
 gateway.wait_until_succeeds(f"systemctl is-active {reflector}", timeout=60)
 reflector_after = invocation_ids(gateway, [reflector])[reflector]
-assert reflector_after != reflector_before, f"{reflector} kept InvocationID {reflector_before} across the bond0.1101 flap"
+assert reflector_after != reflector_before, f"{reflector} kept InvocationID {reflector_before} across the bond0.60 flap"
 assert invocation_ids(gateway, flap_consumers) == flap_consumer_ids, (flap_consumer_ids, invocation_ids(gateway, flap_consumers))
 
 # T17: Removing ifb0 must leave WAN ingress unshaped and usable until networkd recreates it.

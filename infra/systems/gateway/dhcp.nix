@@ -10,7 +10,8 @@ let
   network = import ../../../lib/network.nix;
   dns = import ../../../roles/dhcp-dns/settings.nix { inherit lib; };
   subnets = dns.networks;
-  interfaces = lib.mapAttrsToList (_: subnet: "bond0.${toString subnet.id}") subnets;
+  inherit (import ./access-vxlan.nix) interfaceFor;
+  interfaces = lib.mapAttrsToList (_: subnet: interfaceFor (toString subnet.id)) subnets;
   controlSocket = "/run/kea/dhcp4.sock";
   # kea-dhcp4 loads its hooks from these paths, so the check reads them from the unit.
   keaEnvironment = lib.concatStringsSep "\n" (
@@ -146,7 +147,7 @@ in
         zone: subnet:
         {
           inherit (subnet) id;
-          interface = "bond0.${toString subnet.id}";
+          interface = interfaceFor (toString subnet.id);
           subnet = "${subnet.prefix}.0/24";
           pools = [
             {

@@ -24,7 +24,7 @@ let
       "bond0.10"
       "bond0.20"
       "bond0.30"
-      "bond0.40"
+      "br40"
       "bond0.60"
       "bond0.100"
       "bond0.3001"
