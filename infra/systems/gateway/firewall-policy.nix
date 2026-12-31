@@ -12,6 +12,8 @@ let
       blusound-flex-mini-office
     ]
   );
+  # Beefchunk, which serves time while the gateway is down.
+  fallbackNtp = "10.1.254.1";
   wanIpv6 = import ./wan-ipv6.nix;
   # The Katl lab BGP neighbours in frr.conf.
   katlPeers = [
@@ -198,6 +200,10 @@ in
     dns_vips = addressSet [
       "10.254.253.53"
       "172.53.53.53"
+    ];
+    ntp_servers = addressSet [
+      addresses.ntp
+      fallbackNtp
     ];
     proxmox_hosts = addressSet [
       "10.1.1.31"
@@ -563,6 +569,11 @@ in
     ];
     servers.to.transit = [
       dns4
+      (udp {
+        daddr = fallbackNtp;
+        dport = 123;
+        comment = "Fallback NTP on Beefchunk";
+      })
       (tcpUdp {
         daddr = setRef "storage";
         dport = setRef "nfs_ports";
@@ -677,9 +688,12 @@ in
       })
       (tcp {
         daddr = "10.1.1.55";
-        dport = 11434;
+        dport = [
+          11434
+          8443
+        ];
         saddr = setRef "transit_pods";
-        comment = "Model API";
+        comment = "Ollama and ComfyUI gateway mutual TLS";
       })
     ];
     transit.to.av = [
@@ -772,6 +786,13 @@ in
         saddr = setRef "dns_servers";
         comment = "DNS servers";
       }
+    ];
+    trusted.to.automation = [
+      (tcp {
+        daddr = builtins.elemAt (import ./reservations.nix).automation.ulanzi 1;
+        dport = 80;
+        comment = "Ulanzi AWTRIX web interface";
+      })
     ];
     trusted.to.av = [ accept ];
     trusted.to.lan = [ accept ];
