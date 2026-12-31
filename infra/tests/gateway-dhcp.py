@@ -15,7 +15,7 @@ prefix, reserved_mac, reserved_ip, ntp, domain = {
     "guest": ("192.168.2", "f8:4d:89:6c:71:db", "192.168.2.12", False, False),
     "automation": ("10.1.50", "04:83:08:1e:5b:98", "10.1.50.19", True, True),
     "untrusted": ("10.1.31", "e8:16:56:1f:4e:22", "10.1.31.10", True, True),
-    "av": ("10.1.3", "48:b0:2d:2b:14:03", "10.1.3.16", False, True),
+    "av": ("10.1.3", "48:b0:2d:2b:14:03", "10.1.3.16", True, True),
     "roon": ("10.1.4", "7e:7d:c6:c7:26:ac", "10.1.4.10", True, True),
     "lan": ("10.1.0", "0c:ea:14:e6:16:d5", "10.1.0.22", True, False),
 }[zone]

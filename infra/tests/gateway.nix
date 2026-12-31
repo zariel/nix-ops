@@ -1,7 +1,7 @@
 { pkgs, sopsModule, ... }:
 pkgs.testers.runNixOSTest {
   name = "gateway-policy";
-  globalTimeout = 360;
+  globalTimeout = 540;
   nodes.router = { lib, ... }: {
     imports = [
       sopsModule
@@ -366,6 +366,23 @@ pkgs.testers.runNixOSTest {
     for zone in ("trusted", "av"):
         router.succeed(f"ip netns exec {zone} curl -gfsS --max-time 2 http://[2001:db8:ffff::2]:8081")
         router.fail(f"ip netns exec {zone} curl -gfsS --max-time 2 http://[2001:db8:ffff::2]:853")
+
+    # NTP to any other server is answered by the gateway; Beefchunk stays directly reachable.
+    router.succeed("python /etc/gateway-udp.py echo 10.5.0.10 123 /tmp/gateway-ntp >/tmp/gateway-ntp.log 2>&1 &")
+    router.wait_until_succeeds("test -f /tmp/gateway-ntp.ready")
+    for zone, source in (
+        ("trusted", "10.1.2.11"), ("servers", "10.1.1.31"), ("lan", "10.1.0.22"), ("av", "10.1.3.14"),
+        ("automation", "10.1.50.19"), ("roon", "10.1.4.10"),
+    ):
+        reply = router.succeed(f"ip netns exec {zone} python /etc/gateway-udp.py request {source} 45007 198.18.0.2 123 {zone}")
+        assert reply.strip() == f"reply-{zone} 198.18.0.2:123", (zone, reply)
+        router.succeed(f"grep -x '{zone} {source}' /tmp/gateway-ntp")
+    router.succeed("ip netns exec transit ip addr add 10.1.254.1/32 dev lo; ip route add 10.1.254.1/32 via 10.254.0.1")
+    router.succeed("ip netns exec transit python /etc/gateway-udp.py echo 10.1.254.1 123 /tmp/fallback-ntp >/tmp/fallback-ntp.log 2>&1 &")
+    router.wait_until_succeeds("test -f /tmp/fallback-ntp.ready")
+    router.succeed("ip netns exec servers python /etc/gateway-udp.py request 10.1.1.31 45008 10.1.254.1 123 fallback")
+    router.succeed("grep -x 'fallback 10.1.1.31' /tmp/fallback-ntp; ip route del 10.1.254.1/32 via 10.254.0.1")
+    router.succeed("ip netns exec transit ip addr del 10.1.254.1/32 dev lo")
 
     # Relayed discovery carries the client's source address, so ROCK's replies
     # arrive unsolicited; only its discovery socket may send them.

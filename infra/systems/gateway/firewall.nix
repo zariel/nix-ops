@@ -325,6 +325,9 @@ in
             # untracked, with the VRF device as their output interface. The pass
             # on rescue0 itself is still filtered below, so only replies leave.
             oifname "vrf-oob" accept
+            # FRR queries from every interface address. Only the VRRP owner queries
+            # Trusted; membership reports still leave from the permanent address.
+            oifname "bond0.20" ip saddr != 10.1.2.1 igmp type membership-query counter drop
             ct state invalid drop
             ct state established,related accept
             # DHCP replies and router advertisements bypass per-zone output rules.
@@ -346,7 +349,7 @@ in
             type nat hook prerouting priority dstnat; policy accept;
             iifname { "bond0.20", "br40", "wg01" } ip daddr != @dns_vips meta l4proto { tcp, udp } th dport 53 counter dnat ip to 10.254.253.53
             # Management NTP interception applies to VLAN 100.
-            iifname { "bond0.100", "bond0.10", "bond0.20", "br40", "wg01" } ip daddr != @ntp_servers udp dport 123 counter dnat ip to ${addresses.ntp}
+            iifname { "bond0.100", "bond0.10", "bond0.20", "br40", "bond0.50", "bond0.60", "wg01" } ip daddr != @ntp_servers udp dport 123 counter dnat ip to ${addresses.ntp}
             iifname "wan0" tcp dport 50413 counter dnat ip to 10.45.0.24:50413
           }
           chain postrouting {

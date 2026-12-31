@@ -184,6 +184,7 @@ in
               (builtins.elem zone [
                 "servers"
                 "trusted"
+                "av"
                 "automation"
                 "untrusted"
                 "roon"

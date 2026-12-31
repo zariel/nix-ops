@@ -105,6 +105,18 @@ let
     dport = 123;
     comment = "NTP";
   };
+  ntpUpstream = udp {
+    # Netnod's NTS key exchange assigns NTP on port 4123.
+    dport = [
+      123
+      4123
+    ];
+    comment = "NTP client";
+  };
+  ntsKeyExchange = tcp {
+    dport = 4460;
+    comment = "NTS key exchange";
+  };
   # IPv4 pings follow zone trust: the gateway may ping every zone, Trusted
   # every internal zone, management, transit and servers the zones they
   # operate, and restricted zones only the gateway. This decides only who may
@@ -481,7 +493,8 @@ in
         daddr = "1.1.1.1";
         dport = 53;
       })
-      (udp { dport = 123; })
+      ntpUpstream
+      ntsKeyExchange
       (tcp { dport = 443; })
       (udp { sport = 51820; })
     ];
@@ -965,7 +978,8 @@ in
             daddr = "2606:4700:4700::1111";
             dport = 53;
           })
-          (udp { dport = 123; })
+          ntpUpstream
+          ntsKeyExchange
           (tcp { dport = 443; })
           (udp { sport = 51820; })
           (icmpv6 {
@@ -1017,6 +1031,12 @@ in
           (udp {
             saddr = "fd74:f571:d3bd:1061::2";
             daddr = "fd42:dfb5:24e4:1::/64";
+          })
+          (tcp {
+            saddr = "fd74:f571:d3bd:1061::2";
+            daddr = "fd74:f571:d3bd:1060::2";
+            dport = 8081;
+            comment = "OTBR diagnostics";
           })
         ];
         thread.to.matter = [

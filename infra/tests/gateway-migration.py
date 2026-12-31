@@ -224,6 +224,15 @@ client.fail("ip netns exec av python /etc/gateway-matter.py probe fd42:dfb5:24e4
 client.fail("ip netns exec matter python /etc/gateway-matter.py probe fd74:f571:d3bd:1060::2")
 client.succeed("ip -n matter -6 addr add fd74:f571:d3bd:1061::3/64 dev peer nodad")
 client.fail("ip netns exec matter python /etc/gateway-matter.py probe fd42:dfb5:24e4:1::2 fd74:f571:d3bd:1061::3")
+# Only the Matter controller reads the OTBR diagnostics, and only on their port.
+for port in (8081, 8082):
+    client.succeed(f"ip netns exec thread python -m http.server {port} --bind fd74:f571:d3bd:1060::2 >/tmp/otbr-{port}.log 2>&1 &")
+    client.wait_until_succeeds(f"ip netns exec thread curl -gfsS --max-time 2 http://[fd74:f571:d3bd:1060::2]:{port}")
+otbr = "ip netns exec matter curl -gfsS --max-time 2 --interface fd74:f571:d3bd:1061::{} http://[fd74:f571:d3bd:1060::2]:{}"
+client.succeed(otbr.format(2, 8081))
+client.fail(otbr.format(3, 8081))
+client.fail(otbr.format(2, 8082))
+client.fail("curl -gfsS --max-time 2 http://[fd74:f571:d3bd:1060::2]:8081")
 
 # Route lifetime and removal belong to RA processing, without a static fallback.
 advertise(lifetime=0)

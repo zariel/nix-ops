@@ -38,6 +38,10 @@ gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wa
 gateway.succeed("test -s /var/lib/frr/pimd.db; hostname -s | grep -x gateway")
 gateway.wait_until_succeeds("ip route get 10.45.0.2 | grep 'via 10.254.0.1'", timeout=60)
 
+# The sandboxed chronyd authenticates an upstream through the firewall and selects it.
+gateway.wait_until_succeeds("chronyc -c -n sources | grep -F '^,*,198.18.0.1,'", timeout=150)
+gateway.succeed("chronyc -c -n authdata | grep '^198.18.0.1,NTS,'")
+
 # Unsolicited WAN connections are dropped and logged off the box.
 wan_address = gateway.succeed("ip -4 -o addr show dev wan0 | awk '{print $4}' | cut -d/ -f1").strip()
 isp.fail(f"timeout 3 bash -c 'echo > /dev/tcp/{wan_address}/22'")

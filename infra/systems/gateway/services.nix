@@ -119,6 +119,8 @@ let
     roon-discovery = roonDiscovery "bond0.20";
     av-roon-discovery = roonDiscovery "br40";
   };
+  # Without WAN IPv6, chrony must not settle on the AAAA addresses it cannot reach.
+  ipv4Only = lib.optionalString (!(import ./wan-ipv6.nix)) " ipv4";
   netflector = pkgs.callPackage ../../../packages/netflector/package.nix { };
   # netflector exits if an interface is absent at startup, so the reflector is
   # bound to these devices: it stops when one of them goes and starts again when
@@ -190,13 +192,21 @@ in
   users.mutableUsers = false;
   services.chrony = {
     enable = true;
-    servers = [
-      "0.uk.pool.ntp.org"
-      "1.uk.pool.ntp.org"
-      "2.uk.pool.ntp.org"
-      "3.uk.pool.ntp.org"
-    ];
+    # The module can only mark every source as NTS or none, so extraConfig lists them.
+    servers = [ ];
+    # With NTS sources configured, chrony selects the unauthenticated pool only while
+    # an NTS source is usable, so keep several independent NTS operators.
     extraConfig = ''
+      ${lib.concatMapStringsSep "\n" (server: "server ${server} iburst nts${ipv4Only}") [
+        "ptbtime1.ptb.de"
+        "ptbtime2.ptb.de"
+        "ptbtime3.ptb.de"
+        "sth1.nts.netnod.se"
+        "sth2.nts.netnod.se"
+        "time.cloudflare.com"
+      ]}
+      pool uk.pool.ntp.org iburst${ipv4Only}
+      ntsdumpdir ${config.services.chrony.directory}
       bindaddress ${addresses.ntp}
       allow 127.0.0.0/8
       allow 10.0.0.0/8

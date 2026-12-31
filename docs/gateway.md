@@ -579,7 +579,12 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   The management NTP redirect matches
   `bond0.100`, correcting the old `bond0` match. NTP interception exempts the
   gateway's `10.5.0.10` and Beefchunk's `10.1.254.1`; only Servers and the
-  Trusted LAN may reach the latter through transit.
+  Trusted LAN may reach the latter through transit. It covers the management LAN,
+  Servers, Trusted, AV, Automation, ROON and WireGuard, but not Untrusted or Guest.
+- chrony synchronises to NTS servers from PTB, Netnod and Cloudflare, with
+  `uk.pool.ntp.org` as an unauthenticated pool. It uses the pool only while an NTS
+  source is usable. Sources are restricted to IPv4 while `wan-ipv6.nix` keeps WAN
+  IPv6 off, because chrony cannot reach the servers' IPv6 addresses.
 - IPv6 from transit reaches the router only as ICMPv6; transit carries no IPv6
   routing or services. The obsolete container zone and
   its permissions for retired gateway applications are removed.
@@ -590,8 +595,8 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   `gateway-wan-drop:`; other drops are counters only, as in
   `nft list table inet gateway`. Node exporter's systemd collector reports
   failed units, including `nftables` and `spamhaus-drop`.
-- WAN router egress allows DHCP, resolver DNS, NTP, HTTPS, WireGuard, pings and
-  IPv6 link-control traffic. WAN source validation is loose for both families
+- WAN router egress allows DHCP, resolver DNS, NTP (UDP 123, and 4123 for Netnod),
+  NTS key exchange (TCP 4460), HTTPS, WireGuard, pings and IPv6 link-control traffic. WAN source validation is loose for both families
   to permit asymmetric routes. Traffic in from and back out of wan0 is never
   forwarded, so hosts on the ISP segment cannot relay through the WAN address.
   While WAN IPv6 is disabled, the WAN gets no router-advertisement, DHCPv6 or
@@ -630,7 +635,9 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   the existing Proxmox management ports.
 - IPv4 PIM is passive on Trusted, AV and ROON. IPv6 PIM is passive on Trusted
   and AV. FRR remains the IGMP and MLD querier on those networks without
-  sending PIM control traffic.
+  sending PIM control traffic. IGMP is version 3 on Trusted and version 2 on AV and
+  ROON. FRR queries from every address of an interface, so the firewall drops the
+  Trusted queries that do not come from the VRRP address `10.1.2.1`.
 - The pinned 6.18 kernel includes the 6.18.56 fix for
   [CVE-2026-98432](https://kernel.googlesource.com/pub/scm/linux/security/vulns/+/refs/heads/master/cve/published/2026/CVE-2026-98432.mbox).
   VyOS's temporary IPv4-options mitigation is therefore unnecessary here.

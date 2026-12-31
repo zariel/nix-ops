@@ -85,6 +85,8 @@ pkgs.testers.runNixOSTest {
         router.succeed(f"ip -n {namespace} link set lo up; ip -n {namespace} link set peer up; ip -n {namespace} addr add {peer}/24 dev peer")
         router.succeed(f"ip -n {namespace} route add default via {address}")
     router.succeed("ip route add default via 198.18.0.2")
+    # The permanent node address beside the VIP, as in production.
+    router.succeed("ip addr add 10.1.2.5/32 dev bond0.20")
     # Spans the 31 s startup IGMP query interval and the 30 s PIM hello interval.
     router.succeed("ip netns exec inside timeout 70 tcpdump -Z root -U -nn -i peer -w /tmp/multicast.pcap 'igmp or ip proto 103' >/tmp/tcpdump.log 2>&1 &")
     router.succeed("ip -6 addr add fd74:f571:d3bd:20::1/64 dev bond0.20 nodad; ip -n inside -6 addr add fd74:f571:d3bd:20::10/64 dev peer nodad")
@@ -146,7 +148,12 @@ pkgs.testers.runNixOSTest {
     # The gateway owns the IGMP querier role and emits no PIM control traffic.
     router.wait_until_fails("pgrep -x tcpdump", timeout=90)
     multicast = router.succeed("tcpdump -nn -v -r /tmp/multicast.pcap")
-    assert "igmp query" in multicast and "10.1.2.1 >" in multicast, multicast
+    queries = [line.strip() for line in multicast.splitlines() if "igmp query" in line]
+    assert queries and all(line.startswith("10.1.2.1 > 224.0.0.1: igmp query v3") for line in queries), multicast
+    # FRR did try to query from the node address, so the filter is what stopped it.
+    output = json.loads(router.succeed("nft -j list chain inet gateway output"))
+    suppressed = [entry["rule"] for entry in output["nftables"] if "rule" in entry and "membership-query" in json.dumps(entry)]
+    assert len(suppressed) == 1 and any(e.get("counter", {}).get("packets", 0) > 0 for e in suppressed[0]["expr"]), suppressed
     assert "PIM" not in multicast, multicast
     assert "ff3e::1234" in report("mld")
     assert "203.0.113.0/24" in report("bgp-route", "203.0.113.0/24")
