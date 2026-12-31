@@ -425,6 +425,11 @@ in
   # stop action, so stopping it never takes wan0 down, and it never touches
   # forwarding, which is static in sysctl. networkctl fails until networkd has
   # enumerated the link, which the retry covers.
+  #
+  # The NIC normally appears and is renamed in the initrd, so in stage 2 its device
+  # is already active and never triggers this unit. networkd's start covers that
+  # boot; the device covers a NIC that appears later. Pulling the unit in from a
+  # target instead would make the target wait for a missing NIC.
   systemd.services.gateway-wan = {
     description = "wan0 is administratively up behind a loaded guard";
     bindsTo = [ "sys-subsystem-net-devices-wan0.device" ];
@@ -433,7 +438,10 @@ in
       "systemd-networkd.service"
       "gateway-guard.service"
     ];
-    wantedBy = [ "sys-subsystem-net-devices-wan0.device" ];
+    wantedBy = [
+      "sys-subsystem-net-devices-wan0.device"
+      "systemd-networkd.service"
+    ];
     wants = [ "systemd-networkd.service" ];
     requires = [ "gateway-guard.service" ];
     restartIfChanged = false;

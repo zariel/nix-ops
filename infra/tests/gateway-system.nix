@@ -116,6 +116,10 @@ in
       # hardware.nix, which enables boot counting, is disabled in the tests, so
       # this starts boot-complete.target as the real boot does.
       systemd.targets.boot-complete.wantedBy = [ "multi-user.target" ];
+      # The test framework pins eth1 and eth2 in the initrd, which postpones the
+      # .link renames to stage 2. Production renames its NICs in the initrd, so
+      # their devices never appear as new to stage 2's systemd.
+      boot.initrd.services.udev.rules = lib.mkForce "";
       virtualisation.memorySize = 3072;
       # virtio-net reports no link speed or duplex, and bonding in 802.3ad mode cannot aggregate a
       # port whose speed and duplex are unknown, so LACP would never come up. Real NICs report both.

@@ -94,7 +94,8 @@ in
   }
   # Each device-bound instance starts when its device appears and stops when
   # it goes. Nothing reachable from multi-user.target may order after one
-  # that waits on carrier or a lease, such as wan0.
+  # that waits on carrier or a lease, such as wan0. wan0 is a physical NIC, so
+  # networkd starts its instance too, for the reason given at gateway-wan.
   // lib.listToAttrs (
     map (
       interface:
@@ -103,7 +104,7 @@ in
         restartIfChanged = false;
         bindsTo = [ (device interface) ];
         after = [ (device interface) ];
-        wantedBy = [ (device interface) ];
+        wantedBy = [ (device interface) ] ++ lib.optional (interface == "wan0") "systemd-networkd.service";
         # Kea's existing packet socket uses the old ifindex after recreation.
         # Queue a reload without waiting for a unit ordered after this one.
         serviceConfig.ExecStartPost = lib.mkIf (lib.elem interface dhcpInterfaces) "${systemctl} --no-block try-reload-or-restart kea-dhcp4-server.service";

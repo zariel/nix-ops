@@ -38,7 +38,15 @@ assert_fixture_ready(gateway, lan)
 # The primary is MASTER on both VLANs, and the backup holds neither VIP.
 gateway.wait_until_succeeds("systemctl is-active keepalived.service")
 wait_vips(gateway)
-gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'")
+# wan0 must come up although it was renamed before stage 2 started; without the
+# rename in the initrd this would not exercise the production boot.
+gateway.wait_until_succeeds("ip route show default | grep 'via 198.18.0.1 dev wan0'", timeout=120)
+renamed, switched = (
+    float(gateway.succeed(f"journalctl -b -o short-monotonic --no-pager | grep -m1 -E '{event}' | tr -d '[]' | awk '{{print $1}}'"))
+    for event in ("wan0: renamed from", "Switching root")
+)
+assert renamed < switched, f"wan0 was renamed at {renamed}, after the initrd ended at {switched}"
+gateway.wait_until_succeeds("systemctl is-active link-configured@wan0.service", timeout=30)
 # keepalived logs through syslog, so the line can trail the VIPs by a moment.
 gateway.wait_until_succeeds("journalctl -b -u keepalived --no-pager | grep 'Entering MASTER STATE'", timeout=30)
 backup.wait_for_unit("keepalived.service")
