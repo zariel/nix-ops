@@ -8,20 +8,24 @@ let
   dns = import ./settings.nix { inherit lib; };
   directory = "/var/lib/bind";
   credential = "ddns-secret:${config.sops.secrets.gateway-ddns.path}";
+  # Replicas ignore a zone whose serial is behind their copy. A primary that starts
+  # from a new disk must therefore seed serials ahead of the previous primary's,
+  # which are Unix times, as are the serials BIND assigns on each update.
   seed =
-    zone:
+    serial: zone:
     pkgs.writeText "${zone}.zone" ''
       $ORIGIN ${zone}.
       $TTL 300
       @ IN SOA primary.${dns.domain}. hostmaster.cbannister.casa. (
-        1 300 60 2592000 60
+        ${serial} 300 60 2592000 60
       )
       @ IN NS dns1.cbannister.casa.
       @ IN NS dns2.cbannister.casa.
       @ IN NS dns3.cbannister.casa.
       ${lib.optionalString (zone == dns.domain) "primary IN A ${dns.primary}"}
     '';
-  seeds = lib.genAttrs dns.zones seed;
+  seeds = lib.genAttrs dns.zones (seed "@serial@");
+  checkSeeds = lib.genAttrs dns.zones (seed "1");
   checkKey = pkgs.writeText "kea-ddns-check.key" ''
     key "kea-ddns" {
       algorithm hmac-sha256;
@@ -63,6 +67,7 @@ in
       allowQuery = [ "127.0.0.1" ] ++ dns.replicas;
       extraConfig = ''
         notify explicit;
+        serial-update-method unixtime;
         also-notify { ${lib.concatMapStrings (ip: "${ip}; ") dns.replicas} };
         // D2 maintains ownership records in both forward and reverse zones.
         update-policy { grant kea-ddns zonesub ${if zone == dns.domain then "A DHCID" else "PTR DHCID"}; };
@@ -72,7 +77,7 @@ in
     preCheckConfig = ''
       substituteInPlace "$target" --replace-fail /run/named/kea-ddns.key ${checkKey}
       ${lib.concatMapStringsSep "\n" (zone: ''
-        substituteInPlace "$target" --replace-fail '${directory}/${zone}' '${seeds.${zone}}'
+        substituteInPlace "$target" --replace-fail '${directory}/${zone}' '${checkSeeds.${zone}}'
       '') dns.zones}
     '';
   };
@@ -101,7 +106,8 @@ in
       ${lib.concatMapStringsSep "\n" (zone: ''
         # Seed once: overwriting a live zone would discard leases and its journal.
         if [ ! -e '${directory}/${zone}' ]; then
-          install -m 0600 '${seeds.${zone}}' '${directory}/${zone}'
+          sed "s/@serial@/$(date +%s)/" '${seeds.${zone}}' > '${directory}/${zone}.seed'
+          mv '${directory}/${zone}.seed' '${directory}/${zone}'
         fi
       '') dns.zones}
       ${pkgs.bind}/bin/named-checkconf ${config.services.bind.configFile}

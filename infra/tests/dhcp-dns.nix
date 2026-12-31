@@ -183,6 +183,21 @@ pkgs.testers.runNixOSTest {
     dns3.succeed("systemctl start bind dnsdist")
     answer(dns3, "-x 10.1.2.10", "chris-iphone.trusted.dhcp.cbannister.casa.")
 
+    # A replacement primary starts without the old zones, as at the VyOS cutover.
+    # The replicas must take its empty zones, and then its updates, over the newer
+    # copies they hold from its predecessor.
+    router.start()
+    router.wait_for_unit("multi-user.target")
+    router.succeed("systemctl stop bind; rm /var/lib/bind/*; systemctl start bind")
+    network()
+    router.succeed("systemctl start kea-dhcp4-server")
+    for node in replicas:
+        node.wait_until_succeeds(f"dig @127.0.53.10 -x {recovered} +norecurse | grep 'status: NXDOMAIN'", timeout=60)
+    replaced = lease("servers", "02:00:00:00:00:04", "-", state="replaced")
+    for node in replicas:
+        answer(node, f"-x {replaced}", f"host-{replaced.replace('.', '-')}.servers.dhcp.cbannister.casa.")
+    router.shutdown()
+
     # On recovery, renew and then release an existing lease through Kea.
     router.start()
     router.wait_for_unit("multi-user.target")
