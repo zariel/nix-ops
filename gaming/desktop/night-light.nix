@@ -14,9 +14,21 @@ let
   # Both solar profiles are at full daylight at noon, so switching back then
   # preserves the night profile through sunrise without a visible change.
   reset = "12:00";
+  fullscreenPreset = "fullscreen";
+  # Remove this patch and switch to Niri IPC when fullscreen events are available.
+  # https://github.com/niri-wm/niri/discussions/1843
+  wlrctl = pkgs.wlrctl.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./wlrctl-waituntilgone.patch ];
+  });
+  fullscreenWindow = pkgs.writeShellScript "sunsetr-fullscreen-window" ''
+    exec ${wlrctl}/bin/wlrctl toplevel "$1" state:active state:fullscreen
+  '';
+  reload = "${pkgs.systemd}/bin/systemctl --user try-reload-or-restart sunsetr.service";
   schedule = pkgs.writeShellScript "sunsetr-schedule" ''
     now=$(${pkgs.coreutils}/bin/date +%H:%M)
-    if [[ $now < ${reset} || $now > ${night} || $now == ${night} ]]; then
+    if ${fullscreenWindow} find; then
+      preset=${fullscreenPreset}
+    elif [[ $now < ${reset} || $now > ${night} || $now == ${night} ]]; then
       preset=night
     elif [[ $now < ${evening} ]]; then
       preset=default
@@ -31,10 +43,21 @@ let
     exec ${pkgs.sunsetr}/bin/sunsetr preset "$preset"
   '';
 
+  watchFullscreen = pkgs.writeShellScript "sunsetr-watch-fullscreen" ''
+    set -e
+    while true; do
+      ${reload}
+      ${fullscreenWindow} waitfor
+      ${reload}
+      ${fullscreenWindow} waituntilgone
+    done
+  '';
+
   nightLight = pkgs.writeShellApplication {
     name = "night-light";
     runtimeInputs = [
       pkgs.jq
+      pkgs.sunsetr
       pkgs.systemd
     ];
     text = ''
@@ -53,6 +76,11 @@ let
               icon=""
               class="enabled"
               tooltip="Night light: London sunrise/sunset, evening at ${evening}, night at ${night}"
+              if [[ $(sunsetr preset active) == ${fullscreenPreset} ]]; then
+                icon=""
+                class="disabled"
+                tooltip="Night light: paused for fullscreen"
+              fi
               ;;
             failed)
               icon=""
@@ -114,6 +142,11 @@ in
         night_gamma = 70;
       }
     );
+    "sunsetr/presets/${fullscreenPreset}/sunsetr.toml".source = toml.generate "fullscreen.toml" {
+      transition_mode = "static";
+      static_temp = 6500;
+      static_gamma = 100;
+    };
   };
 
   systemd.user = {
@@ -139,7 +172,25 @@ in
       sunsetr-schedule.Service = {
         Type = "oneshot";
         # Respect the manual toggle when a scheduled transition fires.
-        ExecStart = "${pkgs.systemd}/bin/systemctl --user try-reload-or-restart sunsetr.service";
+        ExecStart = reload;
+      };
+
+      sunsetr-fullscreen = {
+        Unit = {
+          Description = "Pause night light for fullscreen windows";
+          PartOf = [ "graphical-session.target" ];
+          After = [ "sunsetr.service" ];
+          ConditionEnvironment = [
+            "WAYLAND_DISPLAY"
+            "XDG_CURRENT_DESKTOP=niri"
+          ];
+        };
+        Service = {
+          ExecStart = watchFullscreen;
+          Restart = "on-failure";
+          RestartSec = "2s";
+        };
+        Install.WantedBy = [ "graphical-session.target" ];
       };
     };
 

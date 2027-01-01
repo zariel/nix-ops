@@ -1,0 +1,95 @@
+--- a/include/toplevel.h
++++ b/include/toplevel.h
+@@ -22,6 +22,7 @@
+ 	TOPLEVEL_ACTION_MINIMIZE,
+ 	TOPLEVEL_ACTION_WAIT,
+ 	TOPLEVEL_ACTION_WAITFOR,
++	TOPLEVEL_ACTION_WAITUNTILGONE,
+ };
+ 
+ struct toplevel_matchspec {
+@@ -42,6 +43,7 @@
+ 	struct wl_list toplevels;
+ 	bool any;
+ 	bool complete;
++	bool initial_sync_done;
+ 	int waiting;
+ 	struct wlrctl *state;
+ };
+--- a/toplevel.c
++++ b/toplevel.c
+@@ -28,6 +28,7 @@
+ 		{"minimize",   TOPLEVEL_ACTION_MINIMIZE  },
+ 		{"wait",       TOPLEVEL_ACTION_WAIT      },
+ 		{"waitfor",    TOPLEVEL_ACTION_WAITFOR   },
++		{"waituntilgone", TOPLEVEL_ACTION_WAITUNTILGONE},
+ 		{NULL, TOPLEVEL_ACTION_UNSPEC}
+ 	};
+ 
+@@ -269,11 +270,31 @@
+ }
+ 
+ static void
++update_match(struct toplevel_data *data, bool matched)
++{
++	struct wlrctl_toplevel_command *cmd = data->cmd;
++	if (cmd->complete || data->matched == matched) {
++		return;
++	}
++	data->matched = matched;
++	cmd->waiting += matched ? 1 : -1;
++	if (cmd->initial_sync_done && cmd->waiting == 0) {
++		cmd->complete = true;
++		stop_toplevel(cmd->state);
++	}
++}
++
++static void
+ zwlr_foreign_toplevel_handle_v1_handle_done(void *user_data,
+ 	struct zwlr_foreign_toplevel_handle_v1 *toplevel
+ 	)
+ {
+ 	struct toplevel_data *data = user_data;
++	if (data->cmd->action == TOPLEVEL_ACTION_WAITUNTILGONE) {
++		update_match(data, is_matched(data));
++		return;
++	}
++
+ 	if (data->cmd->action != TOPLEVEL_ACTION_WAITFOR && data->done) {
+ 		return;
+ 	} else {
+@@ -318,6 +339,7 @@
+ 	case TOPLEVEL_ACTION_WAIT:
+ 		data->cmd->waiting++;
+ 		break;
++	case TOPLEVEL_ACTION_WAITUNTILGONE:
+ 	case TOPLEVEL_ACTION_UNSPEC:
+ 		// unreachable
+ 		assert(false);
+@@ -330,6 +352,10 @@
+ {
+ 	struct toplevel_data *data = user_data;
+ 	zwlr_foreign_toplevel_handle_v1_destroy(toplevel);
++	if (data->cmd->action == TOPLEVEL_ACTION_WAITUNTILGONE) {
++		update_match(data, false);
++		return;
++	}
+ 	if (data->cmd->complete || !data->matched) {
+ 		return;
+ 	}
+@@ -436,6 +462,15 @@
+ 	struct wlrctl *state = data;
+ 	struct wlrctl_toplevel_command *cmd = state->cmd;
+ 	wl_callback_destroy(callback);
++	if (cmd->action == TOPLEVEL_ACTION_WAITUNTILGONE) {
++		// Only infer absence after the compositor has sent the initial window list.
++		cmd->initial_sync_done = true;
++		if (cmd->waiting == 0) {
++			cmd->complete = true;
++			stop_toplevel(state);
++		}
++		return;
++	}
+ 	if (cmd->action == TOPLEVEL_ACTION_WAITFOR ||
+ 		(cmd->action == TOPLEVEL_ACTION_WAIT && (cmd->waiting > 0))) {
+ 		return;
