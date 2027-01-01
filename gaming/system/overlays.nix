@@ -40,6 +40,18 @@
         ];
       });
     })
+    # Backport the MediaInfoLib 26.12 fix for libzen's BufferUnderRun accessor.
+    # FIXME: Remove once nixpkgs includes MediaInfoLib 26.12.
+    (_final: prev: {
+      libmediainfo = prev.libmediainfo.overrideAttrs (old: {
+        postPatch =
+          old.postPatch
+          + prev.lib.optionalString (old.version == "26.10" && prev.libzen.version == "0.4.42") ''
+            substituteInPlace ../../../Source/MediaInfo/Video/File_Ffv1.cpp \
+              --replace-fail 'BS->BufferUnderRun ||' 'BS->BufferUnderRun() ||'
+          '';
+      });
+    })
     # zmk-studio locks bluer 0.16.1, which relies on never-type fallback that
     # current rustc rejects. Patch the vendored crate with bluer's own fix.
     # FIXME: Remove once zmk-studio locks bluer 0.17.4 or later.
