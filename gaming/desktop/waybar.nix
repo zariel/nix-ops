@@ -1,5 +1,6 @@
 { lib, pkgs, ... }:
 let
+  vpn = import ./waybar-vpn.nix { inherit pkgs; };
   powerMenu = import ./power-menu.nix { inherit pkgs; };
   gamemodeWaybar = pkgs.callPackage ../../packages/gamemode-waybar/package.nix { };
   keyboardBluetoothStatus = pkgs.writeShellScript "keyboard-bluetooth-status" ''
@@ -51,6 +52,7 @@ in
       modules-right = [
         "privacy"
         "custom/gamemode"
+        "custom/vpn"
         "custom/night-light"
         "systemd-failed-units"
         "idle_inhibitor"
@@ -106,6 +108,13 @@ in
         restart-interval = 5;
         hide-empty-text = true;
         tooltip = true;
+      };
+
+      "custom/vpn" = {
+        exec = "${vpn}/bin/waybar-vpn status";
+        return-type = "json";
+        interval = 2;
+        on-click = "${vpn}/bin/waybar-vpn menu";
       };
 
       systemd-failed-units = {
@@ -195,6 +204,7 @@ in
       #custom-niri-stack,
       #privacy,
       #custom-gamemode,
+      #custom-vpn,
       #custom-night-light,
       #systemd-failed-units,
       #idle_inhibitor,
@@ -232,17 +242,20 @@ in
         color: #f38ba8;
       }
 
+      #custom-vpn.enabled,
       #custom-keyboard.connected {
         color: #a6e3a1;
       }
 
       #privacy-item.screenshare,
+      #custom-vpn.pending,
       #custom-night-light.enabled,
       #idle_inhibitor.activated {
         color: #f9e2af;
       }
 
       #privacy-item.audio-in,
+      #custom-vpn.failed,
       #custom-night-light.failed,
       #systemd-failed-units.degraded {
         color: #f38ba8;
@@ -255,6 +268,7 @@ in
       }
 
       #idle_inhibitor.deactivated,
+      #custom-vpn.disabled,
       #custom-night-light.disabled {
         color: #6c7086;
       }
