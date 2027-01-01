@@ -1,6 +1,8 @@
 { pkgs, osConfig, ... }:
 let
   outputs = import ./outputs.nix;
+  fullscreen = import ./fullscreen.nix { inherit pkgs; };
+  vrr = "${pkgs.niri}/bin/niri msg output ${outputs.primary} vrr";
   lockCommand = "${pkgs.systemd}/bin/systemctl --user start niri-lock.service";
   powerMenu = import ./power-menu.nix { inherit pkgs; };
   clipboardShortcut = pkgs.writeShellScript "niri-clipboard-shortcut" ''
@@ -72,15 +74,14 @@ in
             }
         }
 
-        // The KVM exposes the same Dell over DisplayPort, limited to 4K at 60 Hz.
-        output "${outputs.kvm}" {
+        output "${outputs.disabled}" {
             off
         }
 
         output "${outputs.primary}" {
-            mode "3840x2160@120.000"
+            // The KVM limits DisplayPort to 4K at 60 Hz.
+            mode "3840x2160@60.000"
             scale 1.5
-            variable-refresh-rate
         }
 
         layout {
@@ -262,6 +263,29 @@ in
   '';
 
   systemd.user.services = {
+    niri-vrr = {
+      Unit = {
+        Description = "Enable VRR while a fullscreen window has focus";
+        After = [ "graphical-session.target" ];
+        PartOf = [ "graphical-session.target" ];
+        ConditionEnvironment = [
+          "WAYLAND_DISPLAY"
+          "XDG_CURRENT_DESKTOP=niri"
+        ];
+      };
+      Service = {
+        ExecStart = fullscreen.watch {
+          name = "niri-watch-vrr";
+          enter = "${vrr} on";
+          leave = "${vrr} off";
+        };
+        ExecStopPost = "-${vrr} off";
+        Restart = "on-failure";
+        RestartSec = "2s";
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
+
     onepassword = {
       Unit = {
         Description = "1Password";

@@ -1,4 +1,4 @@
 {
-  primary = "HDMI-A-1";
-  kvm = "DP-2";
+  primary = "DP-2";
+  disabled = "HDMI-A-1";
 }

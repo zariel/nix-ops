@@ -21,7 +21,7 @@ writeShellApplication {
   text = ''
     gpu=0000:03:00.0
 
-    # The KVM can stay connected while the primary display is missing.
+    # Only the primary connector can satisfy the greeter wait.
     display_connected() {
       local status
       for status in /sys/bus/pci/devices/"$gpu"/drm/card*/card*-${outputs.primary}/status; do

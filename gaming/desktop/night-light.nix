@@ -15,18 +15,11 @@ let
   # preserves the night profile through sunrise without a visible change.
   reset = "12:00";
   fullscreenPreset = "fullscreen";
-  # Remove this patch and switch to Niri IPC when fullscreen events are available.
-  # https://github.com/niri-wm/niri/discussions/1843
-  wlrctl = pkgs.wlrctl.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./wlrctl-waituntilgone.patch ];
-  });
-  fullscreenWindow = pkgs.writeShellScript "sunsetr-fullscreen-window" ''
-    exec ${wlrctl}/bin/wlrctl toplevel "$1" state:active state:fullscreen
-  '';
+  fullscreen = import ./fullscreen.nix { inherit pkgs; };
   reload = "${pkgs.systemd}/bin/systemctl --user try-reload-or-restart sunsetr.service";
   schedule = pkgs.writeShellScript "sunsetr-schedule" ''
     now=$(${pkgs.coreutils}/bin/date +%H:%M)
-    if ${fullscreenWindow} find; then
+    if ${fullscreen.active}; then
       preset=${fullscreenPreset}
     elif [[ $now < ${reset} || $now > ${night} || $now == ${night} ]]; then
       preset=night
@@ -41,16 +34,6 @@ let
       exit 0
     fi
     exec ${pkgs.sunsetr}/bin/sunsetr preset "$preset"
-  '';
-
-  watchFullscreen = pkgs.writeShellScript "sunsetr-watch-fullscreen" ''
-    set -e
-    while true; do
-      ${reload}
-      ${fullscreenWindow} waitfor
-      ${reload}
-      ${fullscreenWindow} waituntilgone
-    done
   '';
 
   nightLight = pkgs.writeShellApplication {
@@ -186,7 +169,11 @@ in
           ];
         };
         Service = {
-          ExecStart = watchFullscreen;
+          ExecStart = fullscreen.watch {
+            name = "sunsetr-watch-fullscreen";
+            enter = reload;
+            leave = reload;
+          };
           Restart = "on-failure";
           RestartSec = "2s";
         };
