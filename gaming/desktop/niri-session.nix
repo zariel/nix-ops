@@ -222,6 +222,9 @@ in
             Mod+Ctrl+U         { move-column-to-workspace-down; }
             Mod+Ctrl+I         { move-column-to-workspace-up; }
 
+            Mod+Ctrl+Shift+Page_Down repeat=false { move-window-to-new-workspace-below; }
+            Mod+Ctrl+Shift+Page_Up   repeat=false { move-window-to-new-workspace-above; }
+
             Mod+Shift+Page_Down { move-workspace-down; }
             Mod+Shift+Page_Up   { move-workspace-up; }
             Mod+Shift+U         { move-workspace-down; }
