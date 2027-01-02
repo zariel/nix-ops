@@ -214,17 +214,10 @@ in
     };
   };
 
-  # Kea waits only for the LAN links, so WAN and unplugged spare ports do not
-  # gate DHCP. link-configured@ is not bound to networkd, so Kea uses wants and
-  # after, and a networkd restart leaves it running.
-  #
-  # NixOS runs reload jobs before restarting networkd. Interface changes also
-  # change Kea's unit dependencies, so Kea restarts after networkd and its links
-  # instead of reloading against the old network. Config-only reloads wait for
-  # Kea's control reply so the switch sees any rejection.
+  # lifecycle.nix restarts Kea on interface changes. For configuration-only
+  # reloads, wait for Kea's control reply so the switch sees any rejection.
   systemd.services.kea-dhcp4-server = {
     startLimitIntervalSec = 0;
-    restartTriggers = lib.mkForce [ ];
     reloadTriggers = [ config.environment.etc."kea/dhcp4-server.conf".source ];
     serviceConfig = {
       ExecReload = lib.mkForce "${keaReload}";
@@ -260,8 +253,8 @@ in
     extraOptions = [ "--bind-address ${addresses.tftp}" ];
   };
   systemd.services.atftpd = {
-    wants = [ "link-configured@lo.service" ];
-    after = [ "link-configured@lo.service" ];
+    wants = [ "gateway-addresses-ready.target" ];
+    after = [ "gateway-addresses-ready.target" ];
     startLimitIntervalSec = 0;
     serviceConfig = {
       RestartSec = "1s";

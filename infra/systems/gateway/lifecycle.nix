@@ -1,6 +1,3 @@
-# Link readiness that consumers order after. A restart, reload or stop of
-# networkd or a readiness unit must never stop or restart another unit, so
-# consumers only want and order after them.
 {
   config,
   lib,
@@ -15,40 +12,64 @@ let
       ++ lib.concatMap (subnet: lib.optional (subnet ? interface) subnet.interface) kea.settings.subnet4
     )
   );
-  dhcpLinks = map (interface: "link-configured@${interface}.service") dhcpInterfaces;
-  systemctl = "${config.systemd.package}/bin/systemctl";
-  # Links whose configuration consumers wait for. lo has no device unit; the
-  # others are re-awaited whenever their device reappears.
-  linkInterfaces = lib.unique (
-    [
-      "bond0.10"
-      "bond0.20"
-      "bond0.30"
-      "br40"
-      "bond0.60"
-      "bond0.100"
-      "bond0.3001"
-      "wan0"
-    ]
-    ++ dhcpInterfaces
+  vrrpInterfaces = lib.unique (
+    lib.concatMap (instance: [ instance.interface ] ++ instance.trackInterfaces) (
+      lib.attrValues config.services.keepalived.vrrpInstances
+    )
   );
+  systemctl = "${config.systemd.package}/bin/systemctl";
+
+  # A target follows its links. A daemon only Wants and starts After the
+  # target, so replacing a device never takes down an already running daemon.
+  # Each returning link pulls the target back in after a device loss.
+  configured =
+    description: interfaces:
+    let
+      links = map (interface: "link-configured@${interface}.service") interfaces;
+    in
+    {
+      inherit description;
+      bindsTo = links;
+      after = links;
+      wantedBy = links;
+    };
+  bootUnits = map (name: "${name}.service") (import ./critical-units.nix) ++ [
+    "gateway-addresses-ready.target"
+    "gateway-dhcp-links-ready.target"
+    "gateway-vrrp-links-ready.target"
+  ];
 in
 {
+  systemd.targets = {
+    gateway-addresses-ready = configured "Gateway service addresses configured" [ "lo" ];
+    gateway-dhcp-links-ready = lib.mkIf (dhcpInterfaces != [ ]) (
+      configured "DHCPv4 interfaces configured" dhcpInterfaces
+    );
+    gateway-vrrp-links-ready = lib.mkIf (vrrpInterfaces != [ ]) (
+      configured "VRRP interfaces and tracked links configured" vrrpInterfaces
+    );
+  };
+
   systemd.services = {
-    kea-dhcp4-server = lib.mkIf (dhcpLinks != [ ]) {
-      wants = dhcpLinks;
-      after = dhcpLinks;
+    kea-dhcp4-server = lib.mkIf (dhcpInterfaces != [ ]) {
+      wants = [ "gateway-dhcp-links-ready.target" ];
+      after = [ "gateway-dhcp-links-ready.target" ];
+      # A new interface needs networkd to apply the generation before Kea
+      # opens its sockets. Other settings can still reload in place.
+      restartTriggers = lib.mkForce dhcpInterfaces;
     };
     # Unlike upstream systemd-networkd-wait-online@, this is not bound to
     # networkd, so a networkd restart leaves it and its consumers running.
     "link-configured@" = {
       description = "networkd has configured %I";
-      wants = [ "systemd-networkd.service" ];
       after = [ "systemd-networkd.service" ];
       restartIfChanged = false;
+      startLimitIntervalSec = 0;
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        Restart = "on-failure";
+        RestartSec = "2s";
         ExecStart = "${config.systemd.package}/lib/systemd/systemd-networkd-wait-online --timeout=0 -i %I";
       };
     };
@@ -58,9 +79,8 @@ in
       overrideStrategy = "asDropin";
       restartIfChanged = false;
     };
-    # bless-boot runs only after boot-complete's first start job, so this waits,
-    # rather than fails, while units retry. The routing state is the kernel-state
-    # script keepalived's check starts from; BGP and carrier are not waited for.
+    # bless-boot runs only after boot-complete's first start job. Keep that
+    # job pending while daemons retry, even if the first start failed.
     gateway-boot-ready = {
       description = "Gateway ready to count the boot as good";
       requiredBy = [ "boot-complete.target" ];
@@ -70,32 +90,31 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        TimeoutStartSec = "infinity";
+        TimeoutStartSec = "10min";
       };
       script = ''
         ready() {
-          /etc/keepalived/gateway-routing-state || return 1
-          # A keepalived that cannot run its check is not a good boot; the patterns are shared with gateway-vrrp-reclaim.
-          ! journalctl -b -u keepalived --no-pager | grep -qFf /etc/keepalived/script-error-patterns || return 1
-          for unit in systemd-networkd.service sshd.service keepalived.service frr.service kea-dhcp4-server.service link-configured@lo.service; do
-            systemctl is-active --quiet "$unit" || return 1
+          for pending in ${lib.escapeShellArgs bootUnits}; do
+            systemctl is-active --quiet "$pending" || return 1
           done
+          pending="firewall policy and forwarding"
+          /etc/keepalived/gateway-routing-state || return 1
+          pending="keepalived script execution error in the boot journal"
+          ! journalctl -b -u keepalived --no-pager | grep -qFf /etc/keepalived/script-error-patterns
         }
-        for _ in $(seq 300); do
-          if ready; then
-            exit 0
+        previous=
+        until ready; do
+          if [ "$previous" != "$pending" ]; then
+            echo "Boot blocked by $pending" >&2
+            previous=$pending
           fi
           sleep 2
         done
-        echo "Gateway units not ready after 10 minutes" >&2
-        exit 1
       '';
     };
   }
-  # Each device-bound instance starts when its device appears and stops when
-  # it goes. Nothing reachable from multi-user.target may order after one
-  # that waits on carrier or a lease, such as wan0. wan0 is a physical NIC, so
-  # networkd starts its instance too, for the reason given at gateway-wan.
+  # gateway-wan owns both WAN triggers, including a NIC present in the
+  # initrd. Its link check can wait for a lease without delaying local boot.
   // lib.listToAttrs (
     map (
       interface:
@@ -103,12 +122,12 @@ in
         overrideStrategy = "asDropin";
         restartIfChanged = false;
         bindsTo = [ (device interface) ];
-        after = [ (device interface) ];
-        wantedBy = [ (device interface) ] ++ lib.optional (interface == "wan0") "systemd-networkd.service";
+        after = [ (device interface) ] ++ lib.optional (interface == "wan0") "gateway-wan.service";
+        wantedBy = if interface == "wan0" then [ "gateway-wan.service" ] else [ (device interface) ];
         # Kea's existing packet socket uses the old ifindex after recreation.
         # Queue a reload without waiting for a unit ordered after this one.
         serviceConfig.ExecStartPost = lib.mkIf (lib.elem interface dhcpInterfaces) "${systemctl} --no-block try-reload-or-restart kea-dhcp4-server.service";
       }
-    ) linkInterfaces
+    ) (lib.unique (dhcpInterfaces ++ vrrpInterfaces ++ [ "wan0" ]))
   );
 }

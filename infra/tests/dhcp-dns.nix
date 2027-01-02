@@ -141,8 +141,10 @@ pkgs.testers.runNixOSTest {
     router.succeed("test \"$(dig @127.0.0.1 -x 10.1.2.10 +short)\" = chris-iphone.trusted.dhcp.cbannister.casa.")
     assert router.succeed("sha256sum /run/secrets/gateway-ddns") == fingerprint
 
-    # DHCP must keep allocating while D2 is stopped; renewal repairs lost updates.
+    # A restart of DHCP must leave D2 stopped. Renewal repairs lost updates.
     router.succeed("systemctl stop kea-dhcp-ddns-server")
+    router.succeed("systemctl restart kea-dhcp4-server")
+    router.fail("systemctl is-active kea-dhcp-ddns-server")
     recovered = lease("trusted", "02:00:00:00:00:02", "recovered", state="recovered")
     router.succeed("systemctl start kea-dhcp-ddns-server")
     router.wait_for_unit("kea-dhcp-ddns-server.service")

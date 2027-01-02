@@ -6,13 +6,10 @@
 }:
 let
   addresses = (import ../../../roles/gateway-services/settings.nix).addresses;
-  # chronyd and the node exporter bind loopback service addresses, which should
-  # exist before they start. link-configured@ is not bound to networkd, so they
-  # use wants and after, and a networkd restart leaves them running. Restarts
-  # back off and never hit a start limit, so they converge without a human.
+  # These daemons bind service addresses and retry a failed bind with backoff.
   loopbackService = {
-    wants = [ "link-configured@lo.service" ];
-    after = [ "link-configured@lo.service" ];
+    wants = [ "gateway-addresses-ready.target" ];
+    after = [ "gateway-addresses-ready.target" ];
     startLimitIntervalSec = 0;
     serviceConfig = {
       RestartSec = "1s";
@@ -145,7 +142,10 @@ let
       '';
 in
 {
-  imports = [ ./service-addresses.nix ];
+  imports = [
+    ./service-addresses.nix
+    ./wan-ready.nix
+  ];
   services.frr = {
     bgpd.enable = true;
     pimd.enable = true;
@@ -242,7 +242,7 @@ in
     description = "Send kernel messages to Vector by netconsole";
     wantedBy = [ "sys-subsystem-net-devices-bond0.3001.device" ];
     bindsTo = [ "sys-subsystem-net-devices-bond0.3001.device" ];
-    requires = [ "sys-kernel-config.mount" ];
+    wants = [ "sys-kernel-config.mount" ];
     after = [
       "sys-subsystem-net-devices-bond0.3001.device"
       "sys-kernel-config.mount"
@@ -285,6 +285,9 @@ in
     '';
     unitConfig.StartLimitIntervalSec = 0;
     serviceConfig = {
+      # The netconsole module can register its configfs directory after
+      # the mount job finishes. Retry until it can accept a target.
+      ExecStartPre = "${pkgs.coreutils}/bin/test -d /sys/kernel/config/netconsole";
       Restart = "always";
       RestartSec = "5s";
     };
@@ -326,6 +329,15 @@ in
     MulticastDNS = false;
     LLMNR = false;
   };
+  # Start from the timer so a missing WAN lease cannot delay local boot.
+  # The internal VPN update must still run if Cloudflare DNS is unavailable.
+  systemd.services.ddclient = {
+    wantedBy = lib.mkForce [ ];
+    requires = [ "gateway-wan-ready.service" ];
+    after = [ "gateway-wan-ready.service" ];
+  };
+  systemd.timers.ddclient.timerConfig.OnBootSec = lib.mkForce "1s";
+
   # WireGuard clients find the WAN address through this DNS-only record.
   services.ddclient = {
     enable = true;

@@ -82,16 +82,12 @@ in
     '';
   };
 
-  # They need the sops-decrypted TSIG credential, so they restart with backoff and
-  # without a start limit instead of ending permanently failed while sops is broken.
+  # BIND and D2 retry with backoff until systemd can load the TSIG credential.
   systemd.services.bind = {
-    wants = [
-      "sops-install-secrets.service"
-      "link-configured@lo.service"
-    ];
+    wants = [ "gateway-addresses-ready.target" ];
     after = [
       "sops-install-secrets.service"
-      "link-configured@lo.service"
+      "gateway-addresses-ready.target"
     ];
     startLimitIntervalSec = 0;
     serviceConfig = {
@@ -140,17 +136,12 @@ in
       }) dns.reverseZones;
     };
   };
-  # They need the sops-decrypted TSIG credential, so they restart with backoff and
-  # without a start limit instead of ending permanently failed while sops is broken.
+  # BIND and D2 start independently. Restarting D2 leaves a stopped BIND alone.
   systemd.services.kea-dhcp-ddns-server = {
-    wants = [
-      "sops-install-secrets.service"
-      "link-configured@lo.service"
-      "bind.service"
-    ];
+    wants = [ "gateway-addresses-ready.target" ];
     after = [
       "sops-install-secrets.service"
-      "link-configured@lo.service"
+      "gateway-addresses-ready.target"
       "bind.service"
     ];
     startLimitIntervalSec = 0;
@@ -162,8 +153,5 @@ in
     };
   };
   # DNS availability must not determine whether clients can obtain a lease.
-  systemd.services.kea-dhcp4-server = {
-    wants = [ "kea-dhcp-ddns-server.service" ];
-    after = [ "kea-dhcp-ddns-server.service" ];
-  };
+  systemd.services.kea-dhcp4-server.after = [ "kea-dhcp-ddns-server.service" ];
 }

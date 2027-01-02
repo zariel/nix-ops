@@ -487,12 +487,10 @@ in
       )
     ) vlans;
   };
-  # Raises wan0 only behind a loaded guard. It is bound to the wan0 device, so a
-  # late or re-plugged NIC is raised as soon as it appears. It requires the guard
-  # rather than the full policy, so wan0 stays down if the guard failed. It has no
-  # stop action, so stopping it never takes wan0 down, and it never touches
-  # forwarding, which is static in sysctl. networkctl fails until networkd has
-  # enumerated the link, which the retry covers.
+  # A failed Requires job would skip this service and its retry policy.
+  # Check the guard on every attempt, including manual starts. networkctl
+  # can also fail until networkd has enumerated the link. No stop action
+  # may take down a working WAN during activation.
   #
   # The NIC normally appears and is renamed in the initrd, so in stage 2 its device
   # is already active and never triggers this unit. networkd's start covers that
@@ -510,13 +508,12 @@ in
       "sys-subsystem-net-devices-wan0.device"
       "systemd-networkd.service"
     ];
-    wants = [ "systemd-networkd.service" ];
-    requires = [ "gateway-guard.service" ];
     restartIfChanged = false;
     startLimitIntervalSec = 0;
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
+      ExecStartPre = "${config.systemd.package}/bin/systemctl is-active --quiet gateway-guard.service";
       ExecStart = "${config.systemd.package}/bin/networkctl up wan0";
       Restart = "on-failure";
       RestartSec = "2s";

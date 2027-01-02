@@ -9,6 +9,9 @@ let
   unitText = name: (units.${name} or { text = ""; }).text;
   criticalUnits = map (name: "${name}.service") (import ./critical-units.nix) ++ [
     "nftables.service"
+    "gateway-guard.service"
+    "gateway-wan.service"
+    "sops-install-secrets.service"
   ];
 
   # Every value of a `key=` line in a unit's rendered text, in order.
@@ -31,6 +34,7 @@ let
   offending = predicate: builtins.attrNames (lib.filterAttrs predicate units);
 
   providers = [
+    "gateway-guard.service"
     "systemd-networkd.service"
     "sops-install-secrets.service"
     "nftables.service"
@@ -86,9 +90,8 @@ let
     "on-abort"
     "on-watchdog"
   ];
-  # Units that wait for sops-install-secrets, which fails while a secret is broken.
   sopsDependents = offending (
-    _: unit: builtins.elem "sops-install-secrets.service" (words "Wants" unit ++ words "Requires" unit)
+    _: unit: builtins.elem "sops-install-secrets.service" (words "After" unit ++ words "Wants" unit)
   );
   hitsStartLimit =
     name: !builtins.hasAttr name units || effective "StartLimitIntervalSec" units.${name} != "0";
@@ -116,7 +119,7 @@ in
   assertions = [
     {
       assertion = strongEdges == [ ];
-      message = "Units must not Requires=, BindsTo=, PartOf=, Requisite= or Upholds= systemd-networkd, sops-install-secrets or nftables; use Wants= and After= instead: ${toString strongEdges}";
+      message = "Use After= for independently started providers (${toString providers}). Strong dependencies found in: ${toString strongEdges}";
     }
     {
       assertion = upstreamWaits == [ ];
@@ -136,7 +139,7 @@ in
     }
     {
       assertion = limited == [ ];
-      message = "Units that Wants= or Requires= sops-install-secrets must set StartLimitIntervalSec=0 last, so a broken secret never leaves them failed for good: ${toString limited}";
+      message = "Units ordered after sops-install-secrets must set StartLimitIntervalSec=0 last, so a broken secret never leaves them failed for good: ${toString limited}";
     }
     {
       assertion = missingPreTarget == [ ];

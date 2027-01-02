@@ -153,10 +153,8 @@ in
         }
         (linkMatchAssertion config)
       ];
-      sops.secrets.gateway-wireguard = {
-        sopsFile = lib.mkForce ./fixtures/dhcp-dns-secret.yaml;
-        key = lib.mkForce "tsig_secret";
-      };
+      # The all-zero TSIG fixture would disable WireGuard's private key.
+      sops.secrets.gateway-wireguard.sopsFile = lib.mkForce ./fixtures/gateway-wireguard.yaml;
       sops.secrets.gateway-cloudflare = {
         sopsFile = lib.mkForce ./fixtures/dhcp-dns-secret.yaml;
         key = lib.mkForce "tsig_secret";

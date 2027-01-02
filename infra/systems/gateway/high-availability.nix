@@ -5,12 +5,6 @@
   ...
 }:
 let
-  ready = map (interface: "link-configured@${interface}.service") [
-    "bond0.10"
-    "bond0.20"
-    "bond0.3001"
-  ];
-
   instance =
     {
       interface,
@@ -158,14 +152,15 @@ in
   # links, so the module's boot-delay timer is not needed.
   systemd.timers.keepalived-boot-delay.enable = false;
 
-  # keepalived starts after its interfaces are configured. link-configured@ is
-  # not bound to networkd, so a networkd restart leaves keepalived running.
   # keepalived stops before nftables, so the VIPs are released before the guard
   # is put in at shutdown.
   systemd.services.keepalived = {
     wantedBy = [ "multi-user.target" ];
-    wants = ready ++ [ "nftables.service" ];
-    after = ready ++ [ "nftables.service" ];
+    wants = [ "gateway-vrrp-links-ready.target" ];
+    after = [
+      "gateway-vrrp-links-ready.target"
+      "nftables.service"
+    ];
     # A configuration-only change reloads keepalived (SIGHUP); any other unit
     # change restarts it, which drops both VIPs until they are preempted back.
     # gateway-vrrp-reclaim makes that VIP hand-back a deploy check.

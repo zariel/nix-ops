@@ -39,3 +39,15 @@ assert frames(mac) == 0, mac
 
 add_trusted_client(lan)
 administrable(lan)
+gateway.wait_for_unit("multi-user.target")
+
+# Repair only the guard. A dependency failure would leave WAN inactive
+# indefinitely, even after the guard's own retry succeeds.
+networkd = invocation_ids(gateway, ["systemd-networkd.service"])
+gateway.succeed("touch /run/allow-guard")
+gateway.wait_until_succeeds("systemctl is-active gateway-guard.service", timeout=30)
+gateway.wait_until_succeeds("ip -4 route show default | grep 'via 198.18.0.1 dev wan0'", timeout=60)
+gateway.succeed("systemctl is-active gateway-wan.service")
+gateway.wait_until_succeeds("systemctl is-active link-configured@wan0.service", timeout=30)
+assert invocation_ids(gateway, ["systemd-networkd.service"]) == networkd
+assert_no_hot_restarts(gateway)

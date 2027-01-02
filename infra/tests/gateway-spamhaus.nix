@@ -8,6 +8,13 @@ pkgs.testers.runNixOSTest {
       ../systems/gateway/spamhaus.nix
     ];
     networking.useDHCP = false;
+    # This fixture configures wan0 by hand. The production link wait is
+    # exercised with networkd and a real lease in gateway-lifecycle.
+    systemd.services."link-configured@wan0".serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.coreutils}/bin/true";
+    };
     boot.kernel.sysctl = {
       "net.ipv4.ip_forward" = 1;
       "net.ipv6.conf.all.forwarding" = 1;
@@ -15,12 +22,13 @@ pkgs.testers.runNixOSTest {
       "net.ipv4.conf.default.rp_filter" = 0;
     };
     # Updates use a local HTTP fixture, never the live Spamhaus feeds.
+    networking.nameservers = [ "127.0.0.1" ];
+    systemd.services.feed-dns.serviceConfig.ExecStart =
+      "${pkgs.dnsmasq}/bin/dnsmasq --keep-in-foreground --no-resolv --no-hosts --interface=lo --address=/www.spamhaus.org/127.0.0.1";
     systemd.services.spamhaus-drop-update = {
-      wantedBy = lib.mkForce [ ];
       unitConfig.StartLimitIntervalSec = 0;
       environment.SPAMHAUS_URL_BASE = lib.mkForce "http://127.0.0.1:8088";
     };
-    systemd.timers.spamhaus-drop-update.wantedBy = lib.mkForce [ ];
     systemd.services.feed-fixture = {
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
@@ -44,6 +52,9 @@ pkgs.testers.runNixOSTest {
     router.wait_for_unit("spamhaus-drop.service")
     router.wait_for_unit("nftables.service")
     router.wait_for_open_port(8088)
+    router.wait_for_unit("multi-user.target")
+    router.wait_until_succeeds("systemctl show -p ActiveState --value gateway-wan-ready.service | grep -x activating")
+    router.fail("test -e /var/lib/spamhaus-drop/last-attempt")
 
     def feed(version, entries):
         records = [dict(cidr=entry, sblid="SBL1", rir="test") for entry in entries]
@@ -186,7 +197,19 @@ pkgs.testers.runNixOSTest {
 
     feed(4, ["192.0.2.0/24"])
     feed(6, ["2001:db8:bad::/64"])
-    update()
+
+    # The boot timer is already pending. A WAN route alone is insufficient.
+    router.succeed("ip route add default via 198.18.0.2 dev wan0")
+    router.wait_until_succeeds("systemctl show -p ActiveState --value gateway-dns-ready@www.spamhaus.org.service | grep -x activating")
+    router.fail("test -e /var/lib/spamhaus-drop/last-attempt")
+    # A resolver can recover with a cached answer after the WAN lease is
+    # lost. Give the pending lookup a retry before restoring the route.
+    router.succeed("ip route del default dev wan0; systemctl start feed-dns.service")
+    router.wait_until_succeeds("getent ahostsv4 www.spamhaus.org")
+    router.sleep(7)
+    router.fail("test -e /var/lib/spamhaus-drop/last-attempt")
+    router.succeed("ip route add default via 198.18.0.2 dev wan0")
+    router.wait_until_succeeds("test -s /var/lib/spamhaus-drop/feeds.json", timeout=45)
     installed = sets()
     saved = router.succeed("cat /var/lib/spamhaus-drop/feeds.json")
     send_datagrams("blocked")

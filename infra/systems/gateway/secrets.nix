@@ -2,6 +2,24 @@
 {
   # The base role uses /etc/ssh/ssh_host_ed25519_key as the age identity.
   sops.useSystemdActivation = true;
+  # sysinit starts the installer. Let it recover at its own pace even
+  # when several credential consumers are retrying at once.
+  systemd.services.sops-install-secrets = {
+    startLimitIntervalSec = 0;
+    # A late key leaves networkd running with the netdev skipped. Ask it
+    # to reread the file without waiting on a unit ordered after this one.
+    postStart = ''
+      if [ ! -e /sys/class/net/wg01 ] && systemctl is-active --quiet systemd-networkd.service; then
+        systemctl --no-block reload systemd-networkd.service
+      fi
+    '';
+    serviceConfig = {
+      Restart = "on-failure";
+      RestartSec = "5s";
+      RestartSteps = 4;
+      RestartMaxDelaySec = "1min";
+    };
+  };
   sops.secrets.gateway-wireguard = {
     sopsFile = ../../../secrets/gateway.yaml;
     key = "wireguard_private_key";
@@ -29,18 +47,13 @@
       "cloudflare-api-token:${config.sops.secrets.gateway-cloudflare.path}"
       "vpn-ddns.key:${config.sops.secrets.vpn-ddns.path}"
     ];
-    wants = [ "sops-install-secrets.service" ];
     after = [ "sops-install-secrets.service" ];
   };
 
   systemd.network.netdevs."20-wg01".wireguardConfig.PrivateKeyFile =
     config.sops.secrets.gateway-wireguard.path;
 
-  # networkd starts early; do not let it read the netdev before its key exists.
-  # A decryption failure must cost only WireGuard, never the links and the
-  # out-of-band port, so the secrets are wanted rather than required.
-  systemd.services.systemd-networkd = {
-    wants = [ "sops-install-secrets.service" ];
-    after = [ "sops-install-secrets.service" ];
-  };
+  # Give the WireGuard key a chance to arrive before networkd reads the
+  # netdev. Decryption failure must leave the other links usable.
+  systemd.services.systemd-networkd.after = [ "sops-install-secrets.service" ];
 }

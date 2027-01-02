@@ -1,5 +1,10 @@
 { config, pkgs, ... }:
 let
+  feedHost = "www.spamhaus.org";
+  updateDependencies = [
+    "spamhaus-drop.service"
+    "gateway-dns-ready@${feedHost}.service"
+  ];
   command = "${pkgs.python3}/bin/python3 ${./spamhaus-drop.py} ${./spamhaus-drop.nft}";
   stateDirectory = "spamhaus-drop";
   sandbox = (import ./sandbox.nix) // {
@@ -15,6 +20,8 @@ let
   };
 in
 {
+  imports = [ ./wan-ready.nix ];
+
   assertions = [
     {
       assertion = config.networking.nftables.enable && !config.networking.nftables.flushRuleset;
@@ -51,14 +58,9 @@ in
 
   systemd.services.spamhaus-drop-update = {
     description = "Update Spamhaus DROP lists";
-    wantedBy = [ "multi-user.target" ];
-    requires = [ "spamhaus-drop.service" ];
-    wants = [ "network-online.target" ];
-    after = [
-      "spamhaus-drop.service"
-      "network-online.target"
-    ];
-    environment.SPAMHAUS_URL_BASE = "https://www.spamhaus.org/drop";
+    requires = updateDependencies;
+    after = updateDependencies;
+    environment.SPAMHAUS_URL_BASE = "https://${feedHost}/drop";
     path = [ pkgs.nftables ];
     serviceConfig = sandbox // {
       Type = "oneshot";
@@ -72,9 +74,12 @@ in
   systemd.timers.spamhaus-drop-update = {
     wantedBy = [ "timers.target" ];
     timerConfig = {
+      OnBootSec = "1s";
       OnCalendar = "daily";
       Persistent = true;
-      RandomizedDelaySec = "15min";
+      # Spread the calendar refresh without delaying first boot on an empty cache.
+      RandomizedOffsetSec = "15min";
+      AccuracySec = "1s";
     };
   };
 }

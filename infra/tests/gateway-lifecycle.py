@@ -16,6 +16,13 @@ wait_vips(gateway)
 
 add_trusted_client(lan)
 gateway.fail("ip link show wan0")
+gateway.wait_for_unit("multi-user.target")
+addresses = "gateway-addresses-ready.target"
+dhcp = "gateway-dhcp-links-ready.target"
+vrrp = "gateway-vrrp-links-ready.target"
+for target in (addresses, dhcp, vrrp):
+    assert active(target), target
+gateway.succeed("ip -4 addr show lo | grep -F '10.5.0.8/32'")
 
 stable = [
     "keepalived.service",
@@ -190,6 +197,11 @@ flap_consumer_ids = invocation_ids(gateway, flap_consumers)
 assert active(reflector), reflector
 gateway.succeed("ip link delete bond0.60")
 gateway.wait_until_succeeds(f"! systemctl is-active {reflector}", timeout=30)
+# This VLAN serves DHCP but has no role in the VRRP election. Its loss
+# invalidates only the DHCP milestone and leaves existing daemons running.
+gateway.wait_until_succeeds(f"! systemctl is-active {dhcp}", timeout=30)
+assert active(addresses) and active(vrrp)
+assert invocation_ids(gateway, flap_consumers) == flap_consumer_ids
 
 # A missing device can time out the start job before netflector runs. Its
 # device-triggered start must recover even after that dependency failure.
@@ -204,6 +216,8 @@ finally:
 gateway.succeed("networkctl reconfigure bond0")
 gateway.wait_until_succeeds("ip link show bond0.60", timeout=60)
 gateway.wait_until_succeeds(f"systemctl is-active {reflector}", timeout=60)
+gateway.wait_until_succeeds(f"systemctl is-active {dhcp}", timeout=60)
+gateway.succeed("ip -4 addr show bond0.60 | grep -F '10.1.4.1/24'")
 reflector_after = invocation_ids(gateway, [reflector])[reflector]
 assert reflector_after != reflector_before, f"{reflector} kept InvocationID {reflector_before} across the bond0.60 flap"
 assert invocation_ids(gateway, flap_consumers) == flap_consumer_ids, (flap_consumer_ids, invocation_ids(gateway, flap_consumers))

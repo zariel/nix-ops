@@ -70,49 +70,133 @@ JSON configuration and manages the service and state directory. Reservations
 remain scoped to their subnet, and client classes select PXE boot files and
 UniFi discovery options. No SQL database or HTTP control API is enabled.
 `services.atftpd` serves the boot assets from `/var/lib/tftpboot`.
-Kea waits for the configured DHCP interfaces through their `link-configured@`
-units. If networkd recreates one of those VLANs, the link unit queues a reload
-so Kea can reopen its sockets on the new device.
 
-`link-configured@<interface>` units report that networkd has configured an interface.
-They are not bound to networkd, so a networkd restart leaves them and their consumers
-running. Each VLAN, access bridge and wan0 has a device-bound instance that starts and
-stops with its device. wan0 is renamed in the initrd, before stage 2 can see its device
-appear, so networkd's start also starts the units bound to wan0. keepalived, Kea, bind, kea-dhcp-ddns, chronyd, node-exporter, matchbox and
-atftpd only `Wants=` and `After=` the instances they need. keepalived starts from
-multi-user.target.
+## Startup and readiness
 
-The static VLANs are configured without carrier, so their services start while the
-bond waits for its switch. Their static IPv6 addresses skip duplicate address
-detection, so a tentative address cannot keep a link from counting as configured.
-wan0 ignores carrier loss shorter than 3 seconds and must be routable before it counts
-as online.
+Choose the smallest prerequisite for a new service. The three local targets
+can become ready independently. None waits for WAN, DNS, BGP or LAN carrier.
 
-The gateway defines no readiness targets, so no unit waits on a state that another unit
-stores. Each consumer reads its state from the kernel when it starts: `gateway_can_route`
-checks the `policy_loaded` counter and the forwarding settings, and the link units
-report the interfaces that networkd has configured. The upstream `boot-complete.target`
-is the only target involved, and it marks a boot as good.
+| Unit | What it establishes | Consumers |
+| --- | --- | --- |
+| `network-pre.target` | The guard, packet filter and cached Spamhaus rules have finished their initial load attempts. Raising wan0 also requires a successful guard. | networkd |
+| `gateway-addresses-ready.target` | networkd has configured the service addresses on lo. | BIND, Kea D2, chronyd, node exporter, Matchbox and TFTP |
+| `gateway-dhcp-links-ready.target` | networkd has configured Kea's listening interfaces and subnet links. | Kea DHCPv4 |
+| `gateway-vrrp-links-ready.target` | networkd has configured the VRRP interfaces and the links keepalived tracks. | keepalived |
+| `boot-complete.target` | The local targets, critical daemons, firewall policy and forwarding passed the boot check. | systemd boot counting |
 
-`gateway-boot-ready.service` is required by and ordered before `boot-complete.target`.
-Every 2 seconds, for up to ten minutes, it checks
-`/etc/keepalived/gateway-routing-state` and that systemd-networkd, sshd,
-keepalived, frr, kea-dhcp4-server and `link-configured@lo` are active. It
-counts a boot as good even before the BGP session or LAN carrier is available.
-It rejects keepalived script execution errors and waits while units retry.
+`lifecycle.nix` derives the link sets from Kea and keepalived. Each local
+target follows its `link-configured@INTERFACE.service` instances. Removing
+a device drops the affected targets. Recreating it starts the link check
+again and pulls those targets back in. Kea also reloads to reopen its
+packet socket on the new interface index. Restarting networkd alone
+leaves the checks and consumers running.
+
+### Choosing dependencies
+
+Use `after` when both services start independently. It orders their jobs
+when both are queued. For example, Kea starts after D2 and D2 after BIND.
+Restarting DHCP leaves a stopped D2 alone, and leases still work without
+DNS updates. Both FRR and keepalived start after nftables, which owns its
+own retries.
+
+Add `wants` when starting the consumer should also request the prerequisite.
+A listener requests the address target so a manual start also runs any
+outstanding link checks. A failed check still lets the listener attempt
+its bind, so it needs a retry policy. Later link loss leaves it running.
+
+```nix
+systemd.services.example = {
+  wants = [ "gateway-addresses-ready.target" ];
+  after = [ "gateway-addresses-ready.target" ];
+};
+```
+
+Use `wantedBy`, `bindsTo` and `after` on the device when a service must
+start on appearance and stop on removal. CAKE, the discovery reflector
+and netconsole follow their devices. Netconsole also requests the configfs
+mount and retries until the kernel exposes its configuration directory.
+FRR follows address changes itself. SSH starts independently of the LAN.
+
+The static VLANs use `ConfigureWithoutCarrier` and skip duplicate address
+detection for static IPv6 addresses. This lets Kea and keepalived start
+while the bond waits for its switch. Kea retries socket opens. Eligibility
+to hold the VIPs additionally requires firewall policy, forwarding and an
+established BGP session to the core.
+
+### WAN and DNS
+
+The initrd normally renames wan0 before stage 2 sees it. Networkd startup
+therefore triggers `gateway-wan.service` for a NIC already present at boot.
+The device triggers it on hotplug.
+
+Networkd leaves wan0 down until `gateway-wan.service` runs `networkctl up wan0`.
+The service starts after the guard and checks that the guard is active in
+`ExecStartPre`. A failed check retries every two seconds. Using `Requires=`
+here would cancel the start job on guard failure before the retry policy
+could take effect.
+
+WAN bring-up requests `link-configured@wan0.service`, which waits for
+networkd to report a routable link. The gateway can reach
+`network-online.target` before a lease arrives. A carrier loss shorter
+than three seconds leaves the lease alone.
+
+Start WAN jobs from timers so an outage cannot delay local boot. Use
+`requires` and `after` on the appropriate oneshot. These checks run again
+on each activation because a previous lease or DNS answer can expire.
+
+- `gateway-wan-ready.service` waits for the wan0 link check and a current
+  IPv4 default route on wan0. DDNS can update the internal VPN record even
+  when public DNS is unavailable.
+- `gateway-dns-ready@HOST.service` waits for WAN readiness, an IPv4 answer
+  for HOST and a current WAN route when the lookup returns. Spamhaus waits
+  for `www.spamhaus.org` before consuming a download attempt.
+
+The gateway resolves its own queries through systemd-resolved using `1.1.1.1`
+and ignores DNS servers offered by the ISP. Clients use the internal DNS VIP.
+
+### Diagnosing a wait
+
+Start with the pending jobs, then inspect the relevant target and the
+individual interface. These commands trace a DHCP startup delay on VLAN 30.
+
+```sh
+systemctl list-jobs
+systemctl list-dependencies gateway-dhcp-links-ready.target
+systemctl status link-configured@bond0.30.service
+networkctl status bond0.30
+journalctl -b -u gateway-boot-ready.service
+```
+
+For a WAN outage, check the guard, administrative state and lease in order.
+
+```sh
+journalctl -b -u gateway-guard -u gateway-wan -u link-configured@wan0
+networkctl status wan0
+ip -4 route show default dev wan0
+```
+
+`gateway-boot-ready.service` logs the blocking prerequisite when it changes.
+It checks the local targets, daemons in `critical-units.nix` and
+`/etc/keepalived/gateway-routing-state` every two seconds for up to ten
+minutes. It also rejects keepalived script execution errors in the boot
+journal. This keeps the first `boot-complete.target` job pending while
+services retry.
 
 `gateway-lifecycle-lint` is an evaluation-time check, and its assertions fail the build.
-Units must not `Requires=`, `BindsTo=`, `PartOf=`, `Requisite=` or `Upholds=`
-systemd-networkd, sops-install-secrets or nftables, and no exception is allowed. No unit
-may reference `systemd-networkd-wait-online@`. No unit may bring a link down or turn
-forwarding off in its stop commands. keepalived must read `/etc/keepalived/keepalived.conf`
-rather than a store path. The critical daemons (networkd, keepalived, FRR, Kea and sshd)
-and nftables must have a restart policy and no start limit. nftables and the guard must
-be `Wants=` and `Before=network-pre.target`, so that they load before any link is raised.
+Units must not use `Requires=`, `BindsTo=`, `PartOf=`, `Requisite=` or `Upholds=`
+on systemd-networkd, sops-install-secrets, gateway-guard or nftables. No unit
+may reference `systemd-networkd-wait-online@`, bring a link down or disable
+forwarding in its stop commands. Keepalived must read its configuration from
+`/etc/keepalived/keepalived.conf`. The critical daemons, nftables, the guard,
+WAN bring-up and the secrets installer must have a restart policy and no
+start limit. Both nftables and the guard must request `network-pre.target`
+and start before it.
 
-Units that `Wants=` or `Requires=` sops-install-secrets also set no start limit, so a
-broken secret leaves them retrying rather than failed. bind, kea-dhcp-ddns-server and
-ddclient are such units, and the lint checks them.
+The secrets installer starts at sysinit and retries decryption with backoff.
+Networkd, BIND, D2 and ddclient order after that initial attempt. The lint
+checks that these units have no start limit. Networkd can configure the
+other interfaces while the key is missing. If networkd skipped wg01,
+successful secret installation queues a reload to create it.
 
 Both VRRP peers read `/etc/keepalived/keepalived.conf`, so a SIGHUP reload
 applies a configuration-only change. On the primary, a unit or package
@@ -511,6 +595,7 @@ anything is activated. `NIXOS_NO_CHECK=1` skips it.
 The keepalived and Kea pre-switch checks validate the candidate files using
 the candidate packages. The Kea check removes interface references from
 its temporary copy because networkd creates new VLANs after activation.
+Changing the interface set restarts Kea after its link target.
 Configuration-only Kea reloads use the complete file and fail the switch
 if the running daemon rejects it.
 
@@ -619,7 +704,7 @@ an outage for its initial OS replacement and eventual kernel maintenance.
   `ExecStartPre` installed, or the policy already loaded. nftables restarts with backoff
   and no start limit.
   wan0 has `ActivationPolicy=manual`, and `gateway-wan.service` raises it. That unit is
-  bound to the wan0 device, requires `gateway-guard.service` and has no stop action, so
+  bound to the wan0 device, checks the guard before each attempt and has no stop action, so
   a guard that cannot load keeps the WAN down while Trusted, the management LAN and the
   OOB port stay reachable. Forwarding is static in sysctl, so the ruleset alone decides
   what is routed. `rescue0`, `vrf-oob` and `spare0` set `IPv4Forwarding=no`, and VLAN 60

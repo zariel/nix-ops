@@ -19,8 +19,8 @@ in
   systemd.services.matchbox = {
     description = "Matchbox network boot assets";
     wantedBy = [ "multi-user.target" ];
-    wants = [ "link-configured@lo.service" ];
-    after = [ "link-configured@lo.service" ];
+    wants = [ "gateway-addresses-ready.target" ];
+    after = [ "gateway-addresses-ready.target" ];
     startLimitIntervalSec = 0;
     serviceConfig = (import ./sandbox.nix) // {
       ExecStart = "${pkgs.matchbox-server}/bin/matchbox -address=${addresses.matchbox}:80 -log-level=info";

@@ -19,8 +19,10 @@ pkgs.testers.runNixOSTest {
           2
           3
         ];
-        # A guard that cannot load must keep wan0 down.
-        systemd.services.gateway-guard.serviceConfig.ExecStart = lib.mkForce "${pkgs.coreutils}/bin/false";
+        # Release the real guard on a later retry without restarting any unit.
+        systemd.services.gateway-guard.serviceConfig.ExecStartPre = [
+          "${pkgs.coreutils}/bin/test -e /run/allow-guard"
+        ];
       };
     isp =
       { ... }:

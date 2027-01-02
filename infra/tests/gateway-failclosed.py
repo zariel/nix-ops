@@ -265,9 +265,14 @@ lan.wait_until_succeeds("ip netns exec trusted python /etc/gateway-dhcp.py trust
 for unit in units:
     gateway.succeed(f"systemctl is-active {unit}")
 
-# Restore the key with its original content and mode, then let sops run again.
+# Repair only the key. The installer retries independently of consumers.
+ids = invocation_ids(gateway, units)
+gateway.fail("ip link show wg01")
 gateway.succeed(f"printf %s {quote(original_key)} > /var/lib/sops-test/age-key.txt && chmod 0600 /var/lib/sops-test/age-key.txt")
-gateway.succeed("systemctl restart sops-install-secrets.service")
+gateway.wait_until_succeeds("systemctl is-active sops-install-secrets.service", timeout=120)
+gateway.succeed("test -s /run/secrets/gateway-ddns")
+gateway.wait_until_succeeds('wg show wg01 public-key | grep -Fx "$(wg pubkey < /run/secrets/gateway-wireguard)"', timeout=30)
+assert invocation_ids(gateway, units) == ids
 # bind and the other units that need secrets recover on their own once sops works again (bind used to be left permanently failed by a start limit).
 gateway.wait_until_succeeds("systemctl is-active bind.service", timeout=120)
 gateway.wait_until_succeeds("systemctl --failed --no-legend | wc -l | grep -x 0", timeout=60)
