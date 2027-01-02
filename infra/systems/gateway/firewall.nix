@@ -184,8 +184,9 @@ let
       done
     '';
   };
-  # The nftables module keeps its rules script in a let, so it is selected by position.
-  rulesetFile = builtins.elemAt config.systemd.services.nftables.serviceConfig.ExecStart 1;
+  # The module keeps the rules file private. Extract it from the command that loads it.
+  loadRules = builtins.elemAt config.systemd.services.nftables.serviceConfig.ExecStart 1;
+  rulesetFile = lib.removePrefix "${lib.getExe pkgs.nftables} -f " (toString loadRules);
 in
 {
   assertions = [
@@ -200,8 +201,8 @@ in
       message = "Gateway firewall policies must name distinct known zones and contain rules; omit denied pairs.";
     }
     {
-      assertion = lib.hasSuffix "-nftables-rules" (toString rulesetFile);
-      message = "The pre-switch ruleset check must select the nftables module's rules script; the module's ExecStart order changed.";
+      assertion = builtins.match "${builtins.storeDir}/[^/ ]+-nftables-rules" rulesetFile != null;
+      message = "Cannot identify the nftables rules file in ExecStart for the gateway pre-switch check.";
     }
   ];
   boot.kernelModules = [ "nf_conntrack_tftp" ];
@@ -250,7 +251,7 @@ in
   # Runs from the new generation's switch script before anything is activated. Each
   # ruleset is loaded into the running kernel with --check, which catches rules the
   # target kernel cannot accept and that the build-time check (in an in-process kernel)
-  # cannot see. The second ExecStart entry of the nftables service is its rules script.
+  # cannot see.
   system.preSwitchChecks.gateway-ruleset = ''
     ${rulesetCheck}/bin/gateway-ruleset-check ${rulesetFile} ${guard}
   '';

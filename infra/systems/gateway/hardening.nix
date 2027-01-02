@@ -176,7 +176,7 @@ in
       serviceConfig = {
         IPAddressDeny = "any";
         IPAddressAllow = [ "localhost" ] ++ dns.replicas;
-        Restart = "on-failure";
+        Restart = lib.mkDefault "on-failure";
         RestartSec = "2s";
         LimitCORE = 0;
         TasksMax = 512;

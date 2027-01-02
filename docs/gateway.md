@@ -1,10 +1,9 @@
 # Gateway migration
 
-`nixosConfigurations.gateway` ports the running VyOS gateway inspected on
-2026-10-26, reconciled with `../vyos-config` main `760dcac3` on 2026-11-14. The ROON
-network follows `a21df908`, the BluOS reflection intent of `9af2b642` and the pod
-access of `17f0c972`; every zone follows the IPv4 ping policy of `b11e4c9b`.
-Selected live addresses and firewall rules were verified over SSH on 2026-11-14.
+`nixosConfigurations.gateway` tracks `../vyos-config` through `82b8925b`.
+On 2027-01-02 all 51 live VyOS DHCP reservations matched the NixOS
+configuration by subnet, name, MAC and IPv4 address. The three WireGuard
+peer routes, both DDNS names and the four BGP neighbour addresses also matched.
 The live configuration takes precedence when preparing cutover.
 No installation or activation is performed by adding this host.
 
@@ -294,9 +293,11 @@ No DNS VM secret changes are required. The runtime-generated
 `/run/named/kea-ddns.key` is recreated from the systemd credential at each BIND
 start and is not a separate source of truth.
 
-For rollout, deploy the gateway first, then each DNS VM. Existing leases populate
-DNS when clients renew; they are not imported from the removed static PTR files.
-Verify a leased address through each VM before relying on the VIP:
+The DNS VMs already replicate from the VyOS primary at `10.5.0.53`. NixOS takes
+over that address, so the VMs need no deployment at cutover. A fresh primary
+seeds empty DHCP zones. Importing leases into Kea alone leaves those records
+absent until clients renew. Renew a lease and verify its records through each
+VM before relying on the VIP.
 
 ```sh
 dig @10.254.53.0 -x 10.1.2.10
@@ -745,8 +746,13 @@ Before the first NixOS boot:
 
 After the first boot, verify the applied Intel microcode in `journalctl -k -b`
 and the hardware watchdog with `wdctl` and `systemctl show -p RuntimeWatchdogUSec`.
-Then verify LACP members, VLAN MTUs, WAN lease/default routes, IPv6 PD,
-all four BGP peers, learned DNS/service routes, DHCP renewals in each VLAN,
+Compare BGP with a fresh VyOS `show ip bgp summary` captured before shutdown.
+On 2027-01-02 the core peer `10.254.0.1` was established and all three Katl
+peers were in Active. Require the core session and learned DNS and service
+routes. Check the Katl sessions when the lab is online. Check IPv6 prefix
+delegation only when `wan-ipv6.nix` enables WAN IPv6.
+
+Then verify LACP members, VLAN MTUs, WAN lease and default route, DHCP renewals in each VLAN,
 BIOS/UEFI/iPXE boot, WireGuard, UniFi adoption, mDNS/Thread, Roon discovery from
 Trusted clients, blocked public Roon ARC access,
 torrent forwarding and CAKE latency. Test guest/AV isolation from real clients too.
