@@ -79,8 +79,7 @@ in
         }
 
         output "${outputs.primary}" {
-            // The KVM limits DisplayPort to 4K at 60 Hz.
-            mode "3840x2160@60.000"
+            mode "3840x2160@120.000"
             scale 1.5
         }
 
