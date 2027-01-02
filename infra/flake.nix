@@ -92,6 +92,10 @@
           routerctl = pkgs.callPackage ../packages/routerctl/package.nix { };
         }
         // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          gateway-disks = import ./tests/gateway-disks.nix {
+            inherit nixpkgs pkgs;
+            gateway = self.nixosConfigurations.gateway;
+          };
           gateway-installer = self.nixosConfigurations.gateway-installer.config.system.build.isoImage;
         }
       );

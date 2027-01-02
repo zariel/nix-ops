@@ -683,12 +683,35 @@ The live machine is a UEFI Intel i5-7500 with mlx4_en LAN and igb WAN NICs.
 MAC-based links rename VyOS eth0/eth1 to lan0/lan1, eth3 to wan0, eth2 to spare0
 and eth4 to rescue0, avoiding kernel ethN naming races.
 
-The hardware file is an installation contract, not a copy of VyOS's disk layout.
-It expects a new ext4 root labelled `nixos` and an EFI filesystem labelled `ESP`.
-Check firmware mode and generate/review the hardware configuration on the target
-before installing. Do not format or reuse the current VyOS persistence partition
-without a separate backup and an explicit cutover plan. Keep a bootable VyOS disk
-for rollback if possible.
+The gateway configuration targets two Intel DC S3510 240 GB SSDs. Record the VyOS
+EFI entry with `efibootmgr -v`, verify an independent backup and disconnect
+the Samsung before installation. Keep it intact for rollback. Do not use
+a cutover kit that targets the Samsung. Confirm the two SATA serials against
+`infra/systems/gateway/disk-config.nix` before running disko.
+
+Each disk has a 2 GiB ESP. The other partitions pair up as independent
+Btrfs RAID1 filesystems for data and metadata. Root and `/var/lib` each
+have 16 GiB. The 8 GiB log filesystem and 32 GiB PXE filesystem are
+optional at boot. Matchbox and TFTP use separate subvolumes on the latter.
+The 64 GiB Nix store can fill without taking space from DHCP leases.
+About 85 GiB per disk remains unallocated. The root remains persistent.
+
+Run `infra/tests/gateway-disks.sh` from the repository root on a KVM host.
+It installs the gateway on sparse SATA images, compares both ESPs and
+boots from fresh OVMF variables with both disks and each disk alone.
+Each boot uses a disposable overlay. The VM simulates network readiness
+to exercise boot counting without attaching the gateway to any network.
+Check firmware failover separately on the OptiPlex.
+
+Both ESPs must be mounted for updates. The initrd waits up to 15 seconds
+for the second disk before allowing degraded startup. A missing SSD leaves
+`/run/gateway-degraded` for diagnosis. Check `btrfs filesystem show` and
+`btrfs filesystem usage` on each filesystem before recovery. Keep the
+surviving disk authoritative. Never boot the stale member separately
+after writes on the survivor. Replace the missing members, restore RAID1
+for any single-copy chunks and verify a scrub before resuming normal
+updates. Recreate the replacement ESP and reinstall the bootloader on
+both drives. A mirror cannot recover deleted data or replace backups.
 
 The installer is `nix build .#gateway-installer`, a minimal NixOS ISO that
 carries the complete gateway system closure, because a failed gateway leaves
@@ -697,11 +720,9 @@ could not be built during a gateway outage for exactly that reason. Rebuild
 and rewrite the USB stick after each gateway change that should be installable.
 It accepts the operator's SSH key as root over `rescue0` at `10.1.254.50/24`
 and provides `zstd`, `pv` and `partclone` for imaging. Consoles are available
-on tty0 (PiKVM) and COM1 at 115200 (Avocent port 2). Before erasing the
-VyOS disk, record its EFI entries with `efibootmgr -v` and verify the image
-backup. After partitioning and mounting the new root
-at `/mnt` and its ESP at `/mnt/boot`, `install-gateway` runs `nixos-install`
-with the embedded system, which needs no network.
+on tty0 (PiKVM) and COM1 at 115200 (Avocent port 2). With the complete
+disko layout mounted under `/mnt`, including both ESPs, `install-gateway`
+runs `nixos-install` with the embedded system offline.
 
 Before the first NixOS boot:
 

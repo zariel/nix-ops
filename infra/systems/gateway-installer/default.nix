@@ -43,7 +43,7 @@ in
 
   environment.etc."gateway-system".text = "${gatewaySystem}\n";
 
-  # Mount the new root at /mnt (and its ESP at /mnt/boot) first; see
+  # Mount the complete disko layout below /mnt first. See
   # docs/gateway.md "Installation and state transfer".
   environment.systemPackages = [
     pkgs.partclone
@@ -57,8 +57,12 @@ in
       ];
       text = ''
         system=$(cat /etc/gateway-system)
-        mountpoint -q /mnt || { echo "mount the new root at /mnt first" >&2; exit 1; }
-        mountpoint -q /mnt/boot || { echo "mount the ESP at /mnt/boot first" >&2; exit 1; }
+        # Even mounts optional during degraded boots are required for a fresh
+        # install. Otherwise staged state may be hidden under a later mount.
+        mounts=$(findmnt --fstab --tab-file "$system/etc/fstab" --raw --noheadings --output TARGET)
+        for path in $mounts; do
+          mountpoint -q "/mnt$path" || { echo "missing mount /mnt$path" >&2; exit 1; }
+        done
         # Without the VyOS host key no secret decrypts, including WireGuard's.
         key=/mnt/etc/ssh/ssh_host_ed25519_key
         if [[ ! -f $key || $(stat -c %u:%a "$key") != 0:600 ]]; then

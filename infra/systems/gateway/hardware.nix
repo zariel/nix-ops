@@ -39,7 +39,7 @@
   # The menu's editor would let the console boot init=/bin/sh without the root
   # password; choosing an older generation needs no editor.
   boot.loader.systemd-boot.editor = false;
-  # The single SSD's SMART warnings reach the journal and so the log collector.
+  # SMART warnings from both SSDs reach the journal and so the log collector.
   services.smartd.enable = true;
   boot.kernelModules = [
     "bonding"
