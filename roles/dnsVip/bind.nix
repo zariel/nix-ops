@@ -118,7 +118,7 @@ in
         ExecStartPre = bindPreflight;
         PrivateIPC = true;
         UMask = "0077";
-        Restart = "on-failure";
+        Restart = lib.mkDefault "on-failure";
         RestartSec = "5s";
         TimeoutStartSec = "30s";
       };

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Erase a USB stick and write the gateway installer.
+#
+# Inputs
+#   Pass the whole unmounted stick by its /dev/disk/by-id/usb-… path.
+#   Requires installer.iso and its checksum from 02-image.
+#
+# Outputs
+#   The stick contains a verified boot image with encrypted migration state.
+
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
+usb=${1:?Supply the USB stick by /dev/disk/by-id/usb-...}
+[[ $usb =~ ^/dev/disk/by-id/usb-[^/]+$ && -b $usb ]] || fail 'Need a USB by-id device'
+
+sha256sum -c installer.sha256
+image=installer.iso
+
+check_usb() {
+    [[ $(lsblk -dnro TYPE,TRAN "$usb" | awk '{print $1, $2}') == 'disk usb' ]]
+    [[ -z $(lsblk -nr -o MOUNTPOINTS "$usb" | tr -d '[:space:]') ]]
+    [[ $(lsblk -bdnro SIZE "$usb") -ge $(stat -c %s "$image") ]]
+
+    lsblk -o NAME,MODEL,SIZE,SERIAL,MOUNTPOINTS "$usb"
+}
+
+check_usb
+confirm "ERASE ${usb##*/}"
+check_usb
+
+sudo dd if="$image" of="$usb" bs=4M conv=fsync status=progress
+sudo cmp -n "$(stat -c %s "$image")" "$image" "$usb"
+
+echo 'USB verified. Power off VyOS, disconnect its disk and fit both Intel SSDs. Boot USB in UEFI mode.'

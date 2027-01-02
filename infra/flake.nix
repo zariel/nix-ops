@@ -96,6 +96,7 @@
             inherit nixpkgs pkgs;
             gateway = self.nixosConfigurations.gateway;
           };
+          gateway-cutover-tools = import ./cutover/tools.nix { inherit pkgs; };
           gateway-installer = self.nixosConfigurations.gateway-installer.config.system.build.isoImage;
         }
       );
@@ -108,7 +109,7 @@
         };
         gateway-installer = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
-          specialArgs.gatewaySystem = self.nixosConfigurations.gateway.config.system.build.toplevel;
+          specialArgs.gatewayConfig = self.nixosConfigurations.gateway.config;
           modules = [
             "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
             ./systems/gateway-installer

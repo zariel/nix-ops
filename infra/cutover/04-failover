@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Check that trusted-backup took over after VyOS powered off.
+#
+# Inputs
+#   No arguments. Run on the desktop with the kit and standby SSH access.
+#
+# Outputs
+#   Prints reachability and DNS results. Exits on a missing VIP or failed probe.
+
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
+backup_vips master
+ping -c 2 10.1.254.40
+dig +short @10.254.253.53 cbannister.casa SOA | grep .
+
+echo 'Verify both /24s on Beefchunk. Run sudo install-gateway --usb on the installer console.'

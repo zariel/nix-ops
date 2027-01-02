@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Exercise DHCP conversion without SSH or block devices.
+#
+# Inputs
+#   Run from the kit with its pinned tools, subnet map
+#   and conversion scripts. Takes no arguments.
+#
+# Outputs
+#   Prints the checks and removes the temporary fixtures on exit.
+
+set -euo pipefail
+cd "$(dirname "$0")"
+export PATH="$PWD/tools/bin:$PATH"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp common.sh leases ./*.py subnets.json "$tmp"
+ln -s "$(realpath tools)" "$tmp/tools"
+
+cd "$tmp"
+touch prepared
+source ./common.sh
+[[ $PWD == "$(realpath "$tmp")" ]] || fail "Not in test directory"
+
+cat > dhcpd.leases << 'LEASE'
+lease 10.1.2.215 {
+  starts 2 2030/01/01 00:00:00;
+  ends 2 2030/01/01 08:00:00;
+  binding state active;
+  hardware ethernet 02:00:00:00:00:01;
+}
+LEASE
+
+./leases
+grep -F '10.1.2.215,02:00:00:00:00:01,,28800,1893484800,20,' active-leases-kea.csv
+
+printf 'lease 10.1.2.215 {\n  binding state free;\n}\n' >> dhcpd.leases
+./leases
+
+if grep -Fq 10.1.2.215 active-leases-kea.csv; then
+    fail 'Imported a released lease'
+fi
+
+echo 'lease 10.1.2.215 {' >> dhcpd.leases
+if ./leases > rejection.log 2>&1; then
+    fail 'Accepted incomplete snapshot'
+fi
+grep -Fq "Missing or incomplete" rejection.log
+
+echo 'Offline checks passed'

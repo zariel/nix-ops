@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Build the offline cutover kit from the published main revision.
+#
+# Inputs
+#   Pass a new absolute directory outside the checkout. This needs WAN
+#   access and the lease converters in the local gateway handoff directory.
+#
+# Outputs
+#   The private directory holds the scripts, pinned builds and manifests.
+#   The prepared marker appears only after the checks pass.
+
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+
+kit=${1:?Usage: 00-prepare /absolute/private/new-directory}
+[[ $kit =~ ^/[a-zA-Z0-9_./-]+$ && $(realpath -m "$kit") != "$PWD"/* ]] || exit 1
+
+jj git fetch --remote origin --branch main
+rev=$(jj log --no-graph -r 'main@origin' -T commit_id)
+[[ -n $rev && -z $(jj diff --from "$rev" --summary) ]] || {
+    echo 'Prepare from a checkout matching main@origin.' >&2
+    exit 1
+}
+
+mkdir -m700 "$kit"
+kit=$(realpath "$kit")
+echo "$rev" > "$kit/revision"
+flake="git+file://$PWD?dir=infra&rev=$rev"
+
+build() {
+    nix build --no-write-lock-file "$flake#$1" -o "$kit/$2"
+}
+
+config="$flake#nixosConfigurations.gateway.config"
+
+if [[ $(nix eval --json "$config.disko.devices.disk" --apply 'd: builtins.length (builtins.attrNames d)') != 2 ]]; then
+    echo 'Expected the gateway-disks mirror. Refusing a single-disk installation.' >&2
+    exit 1
+fi
+
+# A single file encrypted for the wrong host prevents all secrets from loading.
+awk '$2=="&gateway" {print $3}' .sops.yaml > "$kit/recipient"
+recipient=$(cat "$kit/recipient")
+[[ $recipient =~ ^age1[a-z0-9]+$ ]]
+
+nix eval --raw "$config.sops.secrets" --apply "
+    secrets: let
+        files = map (s: s.sopsFile) (builtins.attrValues secrets);
+        check = file:
+            if builtins.match \".*recipient: ${recipient}[[:space:]].*\" (builtins.readFile file) != null
+            then builtins.baseNameOf file
+            else throw (\"Missing gateway recipient in \" + builtins.baseNameOf file);
+    in builtins.concatStringsSep \"\\n\" (map check files)
+" > "$kit/secret-files"
+
+build gateway-cutover-tools tools
+build gateway-installer iso
+build nixosConfigurations.gateway.config.system.build.toplevel system
+realpath "$kit/system" > "$kit/system-path"
+
+nix eval --json "$config.services.kea.dhcp4.settings.subnet4" \
+    --apply 'map (s: { inherit (s) id subnet; })' > "$kit/subnets.json"
+nix eval --json "$config.services.bind.zones" --apply builtins.attrNames > "$kit/zones.json"
+
+cp infra/cutover/* "$kit/"
+cp "$HOME"/.local/state/gateway-handoff/lease-conversion/{check-conversion,keama-leases}.py \
+    "$kit/"
+
+checks=()
+for check in gateway \
+    gateway-{firewall,apps,migration,hardening,coldboot,deploy,failclosed} \
+    dhcp-dns; do
+    checks+=("$flake#checks.x86_64-linux.$check")
+done
+
+nix build --no-link --no-write-lock-file "${checks[@]}"
+
+cd "$kit"
+for root in tools iso system; do
+    nix-store -qR "$(realpath "$root")" > "$root.paths"
+done
+
+grep -E "/[^/]+-bind-[^/]+-dnsutils$" system.paths | sed "s|$|/bin/dig|" > dig-path
+[[ $(wc -l < dig-path) == 1 && -x $(cat dig-path) ]]
+
+sha256sum iso/iso/*.iso > iso.sha256
+./test-offline
+
+touch prepared
+echo "Kit ready in $kit. Run 01-stage while VyOS is live."

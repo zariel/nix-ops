@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Check the new gateway after boot and compare it with VyOS.
+#
+# Inputs
+#   No arguments. Requires SSH to the installed gateway and standby,
+#   the staged system path, converted leases and saved BGP summary.
+#
+# Outputs
+#   Saves the gateway diagnostics in gateway.report and prints the
+#   expected lease count and previous BGP sessions.
+
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
+gateway "test \"\$(readlink -f /run/current-system)\" = '$(realpath system)'"
+
+gateway 'sudo -n bash -se' << 'REMOTE' | tee gateway.report
+set -uo pipefail
+
+if systemd-detect-virt --vm --quiet; then
+    echo 'Check microcode on the physical host.'
+else
+    journalctl -k -b --no-pager -g microcode
+fi
+
+test ! -e /run/gateway-degraded
+for esp in /boot /boot-alt; do
+    mountpoint -q "$esp"
+    test -s "$esp/EFI/BOOT/BOOTX64.EFI"
+done
+
+for path in / /var/lib /var/log /var/lib/gateway /var/lib/tftpboot /nix; do
+    mountpoint -q "$path"
+    btrfs filesystem show "$path"
+    usage=$(btrfs filesystem df "$path")
+    grep "^Data, RAID1:" <<< "$usage"
+    grep "^Metadata, RAID1:" <<< "$usage"
+done
+
+wdctl
+systemctl show -p RuntimeWatchdogUSec
+
+systemctl --failed --no-legend
+for service in bind kea-dhcp4-server kea-dhcp-ddns-server keepalived frr nftables; do
+    systemctl is-active "$service" || exit 1
+done
+
+for report in links bgp bgp-prefixes vrrp qos; do
+    routerctl "$report"
+done
+
+cat /proc/net/bonding/bond0
+ip -4 route show default | grep 'dev wan0'
+ip -4 addr show dev wan0 | grep 'inet '
+
+ip -4 addr show dev bond0.10 | grep -F '10.1.1.1/24'
+ip -4 addr show dev bond0.20 | grep -F '10.1.2.1/24'
+
+# DynamicUser maps the state directory to kea inside the service mount namespace.
+pid=$(systemctl show -p MainPID --value kea-dhcp4-server)
+nsenter -t "$pid" -m -- runuser -u kea -- test -r /var/lib/kea/dhcp4.leases
+nsenter -t "$pid" -m -- runuser -u kea -- test -w /var/lib/kea/dhcp4.leases
+
+journalctl -b -u kea-dhcp4-server --no-pager \
+    -g 'LEASE_FILE|leases loaded|leases from|MEMFILE|lease records|LFC_READ_STATS'
+REMOTE
+
+backup_vips standby
+
+echo "Expected lease rows at import: $(
+    awk -F, 'NF > 1 && NR > 1 { n++ } END { print n + 0 }' active-leases-kea.csv
+)"
+cat bgp.before
+
+echo 'Compare sessions, bond, MTUs and watchdog. Verify the single /26 origin on Beefchunk and internet from Trusted.'

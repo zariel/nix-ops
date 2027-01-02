@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Check VyOS after rollback and VRRP preemption.
+#
+# Inputs
+#   No arguments. Requires SSH to VyOS and trusted-backup.
+#
+# Outputs
+#   Saves vrrp.after and prints BGP, WAN and public DNS information.
+
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
+op=/opt/vyatta/bin/vyatta-op-cmd-wrapper
+vyos "$op show vrrp" | tee vrrp.after
+
+for group in TRUSTED SERVERS; do
+    grep -Ei "$group.*MASTER" vrrp.after
+done
+backup_vips standby
+
+vyos "$op show ip bgp summary"
+vyos 'ip -4 addr show dev eth3; ip -4 route show default'
+dig +short ipv4.cbannister.casa A | grep .
+
+echo 'Compare eth3 and DDNS after five minutes. Renew a client and run 06-dns NAME IP vyos.'

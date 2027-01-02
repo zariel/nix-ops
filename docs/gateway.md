@@ -676,6 +676,8 @@ an outage for its initial OS replacement and eventual kernel maintenance.
 
 ## Installation and state transfer
 
+For the desktop scripts, see the [offline cutover runbook](../infra/cutover/README.md).
+
 Recovery access during cutover comes from the
 [out-of-band network](oob-network.md), which does not depend on the gateway.
 
@@ -720,9 +722,16 @@ could not be built during a gateway outage for exactly that reason. Rebuild
 and rewrite the USB stick after each gateway change that should be installable.
 It accepts the operator's SSH key as root over `rescue0` at `10.1.254.50/24`
 and provides `zstd`, `pv` and `partclone` for imaging. Consoles are available
-on tty0 (PiKVM) and COM1 at 115200 (Avocent port 2). With the complete
-disko layout mounted under `/mnt`, including both ESPs, `install-gateway`
-runs `nixos-install` with the embedded system offline.
+on tty0 (PiKVM) and COM1 at 115200 (Avocent port 2).
+
+For cutover, use the desktop scripts to add the encrypted migration archive
+to the ISO before writing the stick. The base ISO alone lacks the gateway
+identity and leases. Boot the prepared stick and run `sudo install-gateway --usb`.
+After the passphrase and explicit erase confirmation it provisions both
+configured SSDs, restores the staged files and verifies both boot partitions.
+For a manual installation, mount the complete disko layout under `/mnt`,
+including both ESPs, and stage the files before running `install-gateway`
+without `--usb`.
 
 Before the first NixOS boot:
 
@@ -744,8 +753,7 @@ Before the first NixOS boot:
    `sops updatekeys secrets/gateway-ddns.yaml` and
    `sops updatekeys secrets/gateway-cloudflare.yaml` using the existing gaming identity before cutover.
    `install-gateway` refuses to install unless the key is present, root-owned,
-   mode `0600` and matches the recipient; for nixos-anywhere, check the staged
-   key with `ssh-keygen -y -f etc/ssh/ssh_host_ed25519_key | ssh-to-age`.
+   mode `0600` and matches the recipient.
    Never commit the SSH private key. Verify WireGuard's public key still matches
    the existing clients. Edit the encrypted secret with `sops secrets/gateway.yaml`.
 3. Copy `/config/containers/matchbox` to `/var/lib/gateway/matchbox`.

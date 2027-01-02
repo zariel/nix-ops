@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Install the gateway mirror from a staged USB at the root console.
+#
+# Inputs
+#   Use --usb to provision both disks from the encrypted archive. Without
+#   --usb, prepare /mnt manually and pass any nixos-install options.
+#
+# Outputs
+#   Installs the embedded system. Only --usb partitions the two SSDs.
+#   Leaves the installed filesystems mounted for inspection before poweroff.
+
+set -euo pipefail
+: "${TARGETS:?}" "${DISKO:?}"
+
+[[ $EUID == 0 && -d /sys/firmware/efi ]] || {
+    echo 'Run as root on the UEFI installer.' >&2
+    exit 1
+}
+
+exec 9> /run/install-gateway.lock
+flock -n 9
+
+mapfile -t disks <<< "$TARGETS"
+
+check_disks() {
+    udevadm settle
+    lsblk -o NAME,MODEL,SERIAL,SIZE,TRAN,MOUNTPOINTS
+
+    [[ ${#disks[@]} == 2 && ! ${disks[0]} -ef ${disks[1]} ]]
+    for disk in "${disks[@]}"; do
+        echo "Installation target: $disk"
+        [[ $disk == /dev/disk/by-id/ata-* && -b $disk ]]
+        [[ $(lsblk -dnro TYPE "$disk") == disk ]]
+        [[ $(lsblk -dnro SERIAL "$disk") == "${disk##*_}" ]]
+        [[ -z $(lsblk -nr -o MOUNTPOINTS "$disk" | tr -d '[:space:]') ]]
+    done
+
+    # Reject an attached VyOS drive or any other internal disk.
+    diff -u <(realpath "${disks[@]}" | sort) <(
+        lsblk -dpnro NAME,TYPE,TRAN | awk '$2=="disk" && $3!="usb" {print $1}' | sort
+    )
+}
+
+check_identity() {
+    local key=$1/etc/ssh/ssh_host_ed25519_key
+
+    if [[ ! -f $key || $(stat -c %u:%g:%a "$key") != 0:0:600 ]]; then
+        echo "Expected $key owned by root:root with mode 0600" >&2
+        exit 1
+    fi
+
+    if [[ $(ssh-keygen -y -f "$key" | ssh-to-age) != "$RECIPIENT" ]]; then
+        echo "Wrong gateway SOPS identity at $key" >&2
+        exit 1
+    fi
+}
+
+system=$(cat /etc/gateway-system)
+work=
+if [[ ${1:-} == --usb ]]; then
+    shift
+    (($# == 0)) || exit 1
+    check_disks
+
+    # Authenticate the archive before erasure. Desktop UIDs do not apply here.
+    work=$(mktemp -d /run/gateway.XXXXXX)
+    trap 'rm -rf "$work"' EXIT
+    age -d /iso/gateway.age | tar --no-same-owner -xpf - -C "$work"
+
+    cmp "$work/system-path" /etc/gateway-system
+    (cd "$work/stage" && sha256sum --quiet -c ../stage.sha256)
+    check_identity "$work/stage"
+    test -s "$work/stage/var/lib/kea/dhcp4.leases"
+
+    read -r -p 'Type ERASE BOTH to install on the two disks above: ' answer < /dev/tty
+    [[ $answer == 'ERASE BOTH' ]] || exit 1
+
+    check_disks
+    "$DISKO"
+fi
+
+# Even mounts optional during degraded boots must be present before staging.
+mounts=$(findmnt --fstab --tab-file "$system/etc/fstab" -rn -o TARGET)
+for path in $mounts; do
+    mountpoint -q "/mnt$path" || {
+        echo "Missing mount /mnt$path" >&2
+        exit 1
+    }
+done
+
+if [[ -n $work ]]; then
+    cp -a "$work/stage/etc" "$work/stage/var" /mnt/
+fi
+
+check_identity /mnt
+# Keep nixos-install’s local store source and skip network cache probes.
+nixos-install --system "$system" --substituters "" --no-root-passwd --no-channel-copy "$@"
+
+if [[ -n $work ]]; then
+    (cd /mnt && sha256sum --quiet -c "$work/stage.sha256")
+    for esp in /mnt/boot /mnt/boot-alt; do
+        test -s "$esp/EFI/BOOT/BOOTX64.EFI"
+    done
+
+    diff -r /mnt/boot/EFI/nixos /mnt/boot-alt/EFI/nixos
+    diff -r /mnt/boot/loader/entries /mnt/boot-alt/loader/entries
+    sync
+    echo 'Verified the staged files and both boot partitions. Power off and remove the USB.'
+fi

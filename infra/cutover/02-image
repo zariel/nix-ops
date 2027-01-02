@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Add encrypted gateway state to the offline installer.
+#
+# Inputs
+#   No arguments.
+#   Run 01-stage first. Choose a strong passphrase when age prompts.
+#
+# Outputs
+#   Writes installer.iso and its checksum for 03-usb.
+
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
+sha256sum -c iso.sha256
+(cd stage && sha256sum --quiet -c ../stage.sha256)
+[[ $(ssh-keygen -y -f stage/etc/ssh/ssh_host_ed25519_key | ssh-to-age) == "$(cat recipient)" ]]
+
+tmp=$(mktemp -d "$PWD/usb.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+image=$tmp/installer.iso
+
+# Keep the host key out of the Nix store and off the stick in plaintext.
+tar -chf - system-path stage.sha256 stage | age -p -o "$tmp/gateway.age"
+
+xorriso -indev iso/iso/*.iso -outdev "$image" \
+    -map "$tmp/gateway.age" /gateway.age \
+    -boot_image any replay -end
+
+mv "$image" installer.iso
+sha256sum installer.iso > installer.sha256
+
+echo 'Run 03-usb with the USB stick by-id path.'

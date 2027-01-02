@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Convert the latest active ISC DHCP bindings to Kea format.
+#
+# Inputs
+#   Run in the kit with dhcpd.leases, subnets.json and the two Python
+#   conversion scripts. Takes no arguments.
+#
+# Outputs
+#   Writes active.leases and active-leases-kea.csv and prints the
+#   verified binding count.
+
+set -euo pipefail
+umask 077
+
+test -s dhcpd.leases
+
+# Fail closed if the ISC parser would silently ignore a truncated final block.
+python3 -I - << 'PY'
+import re
+from pathlib import Path
+
+text = Path("dhcpd.leases").read_text()
+starts = re.findall(r"^\s*lease\s+", text, re.M)
+blocks = re.findall(r"^lease [\d.]+ \{\n(?:(?!^lease ).)*?^\}", text, re.M | re.S)
+
+if not starts or len(starts) != len(blocks):
+    raise SystemExit("Missing or incomplete ISC lease blocks")
+PY
+
+python3 -I check-conversion.py .
+test -s active-leases-kea.csv

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Check DHCP DNS replication and the records for a renewed client.
+#
+# Inputs
+#   Pass the fully qualified DHCP name and IPv4 address. Add vyos as
+#   the third argument to check the restored primary after rollback.
+#
+# Outputs
+#   Writes static.after and zones, then prints matching SOA serials
+#   and the client’s forward and reverse records.
+
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
+name=${1:?Usage: 06-dns renewed-client.zone.dhcp.cbannister.casa IPv4 [vyos]}
+ip=${2:?Supply the renewed IPv4 address}
+name=${name%.}
+
+[[ $name =~ ^[a-zA-Z0-9.-]+\.dhcp\.cbannister\.casa$ && $ip =~ ^[0-9.]+$ ]] ||
+    fail 'Invalid client'
+
+static_dns > static.after
+diff -u static.before static.after
+
+jq -r '.[]' zones.json > zones
+# Keep SSH from consuming the remaining zone names on stdin.
+mapfile -t zones < zones
+((${#zones[@]} > 0)) || fail 'No DHCP zones configured'
+
+mismatches=0
+for zone in "${zones[@]}"; do
+    [[ $zone =~ ^[a-zA-Z0-9.-]+$ ]] || fail 'Invalid zone'
+
+    if [[ ${3:-} == vyos ]]; then
+        # VyOS can query its primary via the container bridge.
+        soa=$(vyos "dig +short @10.5.0.53 $zone SOA")
+    else
+        soa=$(gateway "$(cat dig-path) +short @127.0.0.1 $zone SOA")
+    fi
+
+    serial=$(awk '{print $3}' <<< "$soa")
+    [[ $serial =~ ^[0-9]+$ ]] || fail "No primary serial for $zone"
+
+    for resolver in 10.254.53.{0,2,4}; do
+        observed=$(dig +short "@$resolver" "$zone" SOA | awk '{print $3}')
+        if [[ $observed != "$serial" ]]; then
+            echo "$resolver $zone serial ${observed:-missing} expected $serial" >&2
+            mismatches=$((mismatches + 1))
+        fi
+    done
+
+    echo "$zone $serial"
+done
+
+((mismatches == 0)) || fail "$mismatches DHCP zone serial mismatches"
+
+for resolver in 10.254.53.{0,2,4} 10.254.253.53; do
+    dig +short "@$resolver" "$name" A | grep -Fx "$ip"
+    dig +short "@$resolver" -x "$ip" | grep -Fix "$name."
+done

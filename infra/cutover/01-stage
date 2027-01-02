@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Check the live gateway and stage its state before shutdown.
+#
+# Inputs
+#   No arguments. Requires the prepared kit and SSH access to VyOS
+#   and trusted-backup.
+#
+# Outputs
+#   The stage link points to the private host key and boot assets.
+#   The kit also holds the DHCP snapshot, converted leases and network baselines.
+
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+
+# An earlier USB image cannot be used with a refreshed snapshot.
+if [[ -f installer.sha256 ]]; then
+    unlink installer.sha256
+fi
+
+if [[ -L stage ]]; then
+    unlink stage
+fi
+
+command -v sudo ping > /dev/null
+sha256sum -c iso.sha256
+
+for root in tools iso system; do
+    while read -r path; do
+        [[ -e $path ]] ||
+            fail "Missing $path"
+    done < "$root.paths"
+done
+
+backup_vips standby
+static_dns > static.before
+ping -c 2 10.1.254.40
+
+op=/opt/vyatta/bin/vyatta-op-cmd-wrapper
+vyos "$op show vrrp" | tee vrrp.before
+
+for group in TRUSTED SERVERS; do
+    grep -Ei "$group.*MASTER" vrrp.before
+done
+
+vyos "$op show ip bgp summary" | tee bgp.before
+
+counter() {
+    vyos "$op show nat destination statistics" | awk '$1==305 {print $2}'
+}
+
+before=$(counter)
+[[ $before =~ ^[0-9]+$ ]] || fail 'Cannot read rule 305'
+
+work=$(mktemp -d "$PWD/stage.XXXXXX")
+mkdir -p "$work"/{etc/ssh,var/lib/{gateway,kea}}
+chmod 755 "$work"/{etc,etc/ssh,var,var/lib,var/lib/gateway}
+
+key="$work/etc/ssh/ssh_host_ed25519_key"
+vyos 'sudo -n cat /etc/ssh/ssh_host_ed25519_key' > "$key"
+ssh-keygen -y -f "$key" > "$key.pub"
+[[ $(ssh-to-age < "$key.pub") == "$(cat recipient)" ]] || fail 'Wrong SOPS key'
+echo "$oob $(cat "$key.pub")" > gateway.hosts
+
+vyos 'sudo -n tar -C /config -cf - tftpboot containers/matchbox' |
+    tar -C "$work/var/lib" --no-same-owner -xf -
+mv "$work/var/lib/containers/matchbox" "$work/var/lib/gateway/"
+rmdir "$work/var/lib/containers"
+
+for dir in "$work/var/lib/"{tftpboot,gateway/matchbox}; do
+    [[ -n $(find "$dir" -type f -print -quit) &&
+        -z $(find "$dir" ! -type f ! -type d -print -quit) ]] ||
+        fail "Check $dir"
+
+    find "$dir" -type f -exec chmod 644 {} +
+    find "$dir" -type d -exec chmod 755 {} +
+done
+
+for file in ipxe.efi undionly.kpxe; do
+    test -s "$work/var/lib/tftpboot/$file"
+done
+
+vyos 'sudo -n cat /config/config.boot' > config.boot
+test -s config.boot
+vyos 'sudo -n efibootmgr -v' > efi.before
+grep -i VyOS efi.before
+
+sleep 10
+[[ $(counter) == "$before" ]] || fail 'Rule 305 is still in use'
+
+# Capture leases last. The original disk stays offline during installation.
+vyos 'sudo -n cat /config/dhcpd.leases' > dhcpd.leases
+./leases
+install -m600 active-leases-kea.csv "$work/var/lib/kea/dhcp4.leases"
+
+(cd "$work" && find . -type f -exec sha256sum {} +) > stage.sha256
+ln -sfn "$work" stage
+
+echo 'Run 02-image now. Keep VyOS running until the USB verifies.'
